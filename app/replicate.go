@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/dmitry-novozhilov/simple-backuper/config"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
@@ -53,21 +54,39 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 		return err
 	}
 	defer flock.Close()
-	dumps, err := s.dumps(ctx)
+	st, err := s.state(ctx)
 	if err != nil {
 		return err
 	}
-	if len(dumps) == 0 {
+	if st.empty() {
 		return fmt.Errorf("storage %s holds no backups", s.cfg.Storage)
 	}
-	latest := dumps[len(dumps)-1]
-	d, err := s.loadDB(ctx, dumps)
+	// The database goes as the storage holds it: the newest dump and its
+	// deltas, signed objects that only the host could sign anew.
+	type dbObject struct {
+		name string
+		size int64
+	}
+	var chain []dbObject
+	if newest := st.newest(); newest.n > 0 {
+		chain = append(chain, dbObject{meta.DBName(newest.n), newest.size})
+	}
+	for _, dl := range st.deltas {
+		chain = append(chain, dbObject{dl.name, dl.size})
+	}
+	var chainSize int64
+	inChain := map[string]bool{}
+	for _, o := range chain {
+		chainSize += o.size
+		inChain[o.name] = true
+	}
+	d, err := s.loadDB(ctx, st)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		d.Close()
-		if err := s.keepCopy(latest); err != nil {
+		if err := s.keepCopy(); err != nil {
 			env.errorf("keep a local copy of the database: %v\n", err)
 		}
 	}()
@@ -85,7 +104,7 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 			have[id] = o.Size
 		} else if id, ok := meta.ParsePackName(o.Name); ok {
 			havePacks[id] = o.Size
-		} else if n, ok := meta.ParseDBName(o.Name); ok && n != latest.n {
+		} else if strings.HasPrefix(o.Name, meta.DBPrefix) && !inChain[o.Name] {
 			oldDumps = append(oldDumps, o.Name)
 		}
 	}
@@ -118,7 +137,7 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 		}
 		return bytes.Compare(a.ID[:], b.ID[:])
 	})
-	budget := limit - latest.size - int64(len(s.metaRaw))
+	budget := limit - chainSize - int64(len(s.metaRaw))
 	taken, groups, total := 0, 0, 0
 	var size int64
 	for i := 0; i < len(parts); {
@@ -170,8 +189,10 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 		copiedPacks++
 		copiedBytes += packSize[id]
 	}
-	if err := copyObject(ctx, s.st, dst, meta.DBName(latest.n), latest.size); err != nil {
-		return err
+	for _, o := range chain {
+		if err := copyObject(ctx, s.st, dst, o.name, o.size); err != nil {
+			return err
+		}
 	}
 	if err := dst.Put(ctx, meta.MetaName, bytes.NewReader(s.metaRaw), int64(len(s.metaRaw))); err != nil {
 		return err

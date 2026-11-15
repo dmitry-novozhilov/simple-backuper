@@ -40,6 +40,27 @@ func TestNames(t *testing.T) {
 			t.Errorf("ParsePackName accepted %q", bad)
 		}
 	}
+	sig := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+	if got := DeltaName(42, sig, 3); got != "db/42.0102030405060708.3" {
+		t.Errorf("DeltaName: %s", got)
+	}
+	if base, start, k, ok := ParseDeltaName(DeltaName(42, sig, 3)); !ok || base != 42 || k != 3 || !DeltaSigMatches(start, sig) {
+		t.Errorf("ParseDeltaName roundtrip: %d %x %d %v", base, start, k, ok)
+	}
+	if _, _, _, ok := ParseDeltaName(DeltaName(0, make([]byte, 64), 1)); !ok {
+		t.Error("a delta on no dump does not parse")
+	}
+	for _, bad := range []string{"db/42", "db/42.0102030405060708", "db/42.0102030405060708.0", "db/42.01020304.3", "db/x.0102030405060708.3", "db/42.0102030405060708.03", "parts/42.0102030405060708.3"} {
+		if _, _, _, ok := ParseDeltaName(bad); ok {
+			t.Errorf("ParseDeltaName accepted %q", bad)
+		}
+	}
+	if _, ok := ParseDBName(DeltaName(42, sig, 3)); ok {
+		t.Error("ParseDBName accepted a delta")
+	}
+	if DeltaSigMatches(sig[:8], []byte{9, 2, 3, 4, 5, 6, 7, 8, 9}) {
+		t.Error("another signature matches")
+	}
 	if got := DBName(42); got != "db/42" {
 		t.Errorf("DBName: %s", got)
 	}

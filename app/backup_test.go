@@ -200,13 +200,14 @@ func (bs *bsite) readBack(d *db.DB, v db.Version) []byte {
 		bs.t.Fatal(err)
 	}
 	_, hk := bs.loaded()
+	keys := newPartKeys(secrets, d)
 	var content []byte
 	for _, id := range partsOf(bs.t, d, v.ID) {
 		p, ok, err := d.Part(id)
 		if err != nil || !ok {
 			bs.t.Fatalf("part %x: %v, %v", id, ok, err)
 		}
-		key, err := secrets.Open(p.KeySealed)
+		key, err := keys.of(&p)
 		if err != nil {
 			bs.t.Fatal(err)
 		}
@@ -214,7 +215,7 @@ func (bs *bsite) readBack(d *db.DB, v db.Version) []byte {
 		if err != nil {
 			bs.t.Fatal(err)
 		}
-		pr, err := part.NewReader(r, part.Key(key))
+		pr, err := part.NewReader(r, key)
 		if err != nil {
 			bs.t.Fatal(err)
 		}
@@ -629,7 +630,7 @@ func TestBackupLocks(t *testing.T) {
 	if err := st.Put(ctx, name, bytes.NewReader(data), int64(len(data))); err != nil {
 		t.Fatal(err)
 	}
-	os.Remove(filepath.Join(bs.dir, copyName(dump{1, int64(len(data))})))
+	os.Remove(filepath.Join(bs.dir, copyDB))
 	if _, err := bs.backup(BackupOptions{}); err == nil || !strings.Contains(err.Error(), "was not signed by this host's key") {
 		t.Errorf("backup from a tampered dump: %v", err)
 	}
@@ -725,4 +726,28 @@ func TestDownloadProgress(t *testing.T) {
 	if len(phases) == 0 || !strings.HasPrefix(phases[0], "downloading db/1: ") || !strings.HasSuffix(phases[0], " of 3.1 MB") {
 		t.Errorf("phases %q", phases)
 	}
+}
+
+// saved loads the database as the storage holds it, the newest dump and
+// its deltas, as the commands do, without touching the local copies.
+func (bs *bsite) saved() *db.DB {
+	bs.t.Helper()
+	ctx := context.Background()
+	env := bs.env(bs.cfg)
+	env.Stdout, env.Stderr = io.Discard, io.Discard
+	s, err := openSession(ctx, env)
+	if err != nil {
+		bs.t.Fatal(err)
+	}
+	s.workDir = bs.t.TempDir()
+	st, err := s.state(ctx)
+	if err != nil {
+		bs.t.Fatal(err)
+	}
+	d, err := s.loadDB(ctx, st)
+	if err != nil {
+		bs.t.Fatal(err)
+	}
+	bs.t.Cleanup(func() { d.Close() })
+	return d
 }

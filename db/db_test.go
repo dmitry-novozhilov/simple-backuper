@@ -41,7 +41,7 @@ func mkPart(tag byte, n int) Part {
 		fs[i].CipherHash = [16]byte{tag, byte(i), 'c'}
 		fs[i].BodyLen = uint32(100*(i+1)) - part.HeaderLen
 	}
-	return NewPart([]byte{'k', tag}, fs)
+	return NewPart(PartKey{Sealed: []byte{'k', tag}}, fs)
 }
 
 func addParts(t *testing.T, d *DB, ps ...Part) {
@@ -261,22 +261,32 @@ func TestVersions(t *testing.T) {
 	if _, ok, err := d.FileByID(999); err != nil || ok {
 		t.Errorf("FileByID 999: %v, %v; want absent", ok, err)
 	}
+	// rekey: the keys of runs are resealed, the keys of parts' own wrapped.
+	run, err := d.AddKey([]byte("run"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	seen := 0
-	err = d.ResealParts(func(id [32]byte, sealed []byte) ([]byte, error) {
-		seen++
+	err = d.Rekey(func(n int64, sealed []byte) ([]byte, error) {
 		return append([]byte("new-"), sealed...), nil
+	}, func(id [32]byte, sealed []byte) (PartKey, error) {
+		seen++
+		return PartKey{Run: run, Seq: int64(seen), Wrapped: append([]byte("w-"), sealed...)}, nil
 	})
 	if err != nil || seen != 2 {
-		t.Errorf("ResealParts: %v, %d parts seen", err, seen)
+		t.Errorf("Rekey: %v, %d parts seen", err, seen)
 	}
-	if p, _, _ := d.Part(p1.ID); string(p.KeySealed) != "new-k1" {
-		t.Errorf("resealed key: %q", p.KeySealed)
+	if k, err := d.Key(run); err != nil || string(k) != "new-run" {
+		t.Errorf("resealed key of the run: %q, %v", k, err)
 	}
-	if err := d.ResealParts(func([32]byte, []byte) ([]byte, error) { return nil, errors.New("boom") }); err == nil || !strings.Contains(err.Error(), "boom") {
-		t.Errorf("ResealParts error: %v", err)
+	if p, _, _ := d.Part(p1.ID); p.Key.Sealed != nil || p.Key.Run != run || string(p.Key.Wrapped) != "w-k1" {
+		t.Errorf("wrapped key: %+v", p.Key)
 	}
-	if p, _, _ := d.Part(p1.ID); string(p.KeySealed) != "new-k1" {
-		t.Errorf("key after a failed reseal: %q, want unchanged", p.KeySealed)
+	if err := d.Rekey(func(int64, []byte) ([]byte, error) { return nil, errors.New("boom") }, nil); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("Rekey error: %v", err)
+	}
+	if k, _ := d.Key(run); string(k) != "new-run" {
+		t.Errorf("key after a failed rekey: %q, want unchanged", k)
 	}
 	if size, err := d.PartsSize(); err != nil || size != 400 {
 		t.Errorf("PartsSize: %d, %v; want 400", size, err)
@@ -314,10 +324,10 @@ func TestSplitPart(t *testing.T) {
 	if off != 300 || a.Size != 300 || b.Size != 1200 {
 		t.Errorf("offset %d, sizes %d and %d; want 300, 300, 1200", off, a.Size, b.Size)
 	}
-	if a.ID != NewPart(nil, p.Frames[:2]).ID {
+	if a.ID != NewPart(PartKey{}, p.Frames[:2]).ID {
 		t.Error("a.ID is not the ID of the first two frames")
 	}
-	if !slices.Equal(a.Frames, p.Frames[:2]) || !slices.Equal(b.Frames, p.Frames[2:]) || !bytes.Equal(a.KeySealed, p.KeySealed) {
+	if !slices.Equal(a.Frames, p.Frames[:2]) || !slices.Equal(b.Frames, p.Frames[2:]) || !bytes.Equal(a.Key.Sealed, p.Key.Sealed) {
 		t.Error("halves do not carry the frames and key of the original")
 	}
 	if err := d.SplitPart(&x, &a, &b); err == nil || !strings.Contains(err.Error(), "not its halves") {
@@ -344,7 +354,7 @@ func TestSplitPart(t *testing.T) {
 	if ids, _ := d.VersionParts(v2); !slices.Equal(ids, [][32]byte{a.ID, b.ID, a.ID, b.ID}) {
 		t.Errorf("v2 parts %x", ids)
 	}
-	if err := d.SplitPart(&p, &a, &b); err == nil || !strings.Contains(err.Error(), "0 rows affected") {
+	if err := d.SplitPart(&p, &a, &b); err == nil || !strings.Contains(err.Error(), "not in the database") {
 		t.Errorf("split of a deleted part: %v", err)
 	}
 	// Split the second half again: the middle piece.
@@ -558,7 +568,7 @@ func TestUpgradeFrom1(t *testing.T) {
 	if _, err := old.Exec("INSERT INTO backups(n, name, started) VALUES (1, 'old', ?)", ts); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := old.Exec("INSERT INTO parts(id, key_sealed, size, frames) VALUES (?, ?, ?, ?)", p.ID[:], p.KeySealed, p.Size, packFrames(p.Frames)); err != nil {
+	if _, err := old.Exec("INSERT INTO parts(id, key_sealed, size, frames) VALUES (?, ?, ?, ?)", p.ID[:], p.Key.Sealed, p.Size, packFrames(p.Frames)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := old.Exec("INSERT INTO files(id, parent_id, name, priority) VALUES (1, 0, x'01', 0)"); err != nil {
@@ -587,4 +597,9 @@ func TestUpgradeFrom1(t *testing.T) {
 	if packs, err := d.Packs(); err != nil || len(packs) != 0 {
 		t.Errorf("packs after the upgrade: %v, %v", packs, err)
 	}
+}
+
+// openRaw opens a SQLite file as it is, without preparing it.
+func openRaw(path string) (*sql.DB, error) {
+	return sql.Open("sqlite", path)
 }

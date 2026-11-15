@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/dmitry-novozhilov/simple-backuper/cdc"
-	"github.com/dmitry-novozhilov/simple-backuper/crypt"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
 	"github.com/dmitry-novozhilov/simple-backuper/part"
 	"github.com/dmitry-novozhilov/simple-backuper/storage"
@@ -55,25 +54,25 @@ func Restore(ctx context.Context, env *Env, opts RestoreOptions) error {
 		return err
 	}
 	defer flock.Close()
-	dumps, err := s.dumps(ctx)
+	st, err := s.state(ctx)
 	if err != nil {
 		return err
 	}
-	if len(dumps) == 0 {
+	if st.empty() {
 		return fmt.Errorf("storage %s holds no backups", s.cfg.Storage)
 	}
-	d, err := s.loadDB(ctx, dumps)
+	d, err := s.loadDB(ctx, st)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		// The database was only read: keep it as the copy of its dump.
 		d.Close()
-		if err := s.keepCopy(dumps[len(dumps)-1]); err != nil {
+		if err := s.keepCopy(); err != nil {
 			env.errorf("keep a local copy of the database: %v\n", err)
 		}
 	}()
-	r := &restorer{session: s, d: d, secrets: secrets, opts: opts, root: os.Geteuid() == 0, uids: map[string]uint32{}, gids: map[string]uint32{}}
+	r := &restorer{session: s, d: d, keys: newPartKeys(secrets, d), opts: opts, root: os.Geteuid() == 0, uids: map[string]uint32{}, gids: map[string]uint32{}}
 	if r.chunker, err = cdc.New(s.hk.Gear(), s.meta.CDC); err != nil {
 		return err
 	}
@@ -102,7 +101,7 @@ func Restore(ctx context.Context, env *Env, opts RestoreOptions) error {
 type restorer struct {
 	*session
 	d       *db.DB
-	secrets *crypt.Secrets
+	keys    *partKeys
 	chunker *cdc.Chunker
 	opts    RestoreOptions
 	n       int64 // the backup restored
@@ -334,9 +333,9 @@ func (m missingPart) Error() string { return fmt.Sprintf("part %x is missing fro
 func (r *restorer) copyParts(ctx context.Context, w io.Writer, parts []db.Part) error {
 	for i := range parts {
 		p := &parts[i]
-		key, err := r.secrets.Open(p.KeySealed)
+		key, err := r.keys.of(p)
 		if err != nil {
-			return fmt.Errorf("part %x: %w", p.ID, err)
+			return err
 		}
 		obj, err := readPart(ctx, r.st, p)
 		if errors.Is(err, storage.ErrNotFound) {
@@ -345,7 +344,7 @@ func (r *restorer) copyParts(ctx context.Context, w io.Writer, parts []db.Part) 
 		if err != nil {
 			return err
 		}
-		err = r.copyPart(w, obj, part.Key(key), p)
+		err = r.copyPart(w, obj, key, p)
 		obj.Close()
 		if err != nil {
 			return fmt.Errorf("part %x: %w", p.ID, err)

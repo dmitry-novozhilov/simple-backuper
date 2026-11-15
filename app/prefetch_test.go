@@ -186,7 +186,7 @@ func TestPrefetchIndex(t *testing.T) {
 		t.Fatalf("%d frames", len(frames))
 	}
 	known := ps.b.hk.MAC(frames[1])
-	p := db.NewPart(nil, []db.Frame{{MAC: known}})
+	p := db.NewPart(db.PartKey{}, []db.Frame{{MAC: known}})
 	ps.b.dict.add(&p)
 	path := ps.write("f.txt", data)
 	ps.p.announce([]string{path})
@@ -235,7 +235,7 @@ func TestPrefetchBudget(t *testing.T) {
 	for _, f := range ps.cut(data) {
 		known = append(known, db.Frame{MAC: ps.b.hk.MAC(f)})
 	}
-	p := db.NewPart(nil, known)
+	p := db.NewPart(db.PartKey{}, known)
 	ps.b.dict.add(&p)
 	a, b := ps.write("a.txt", data), ps.write("b.txt", data)
 	ps.p.announce([]string{a, b})

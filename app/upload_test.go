@@ -207,7 +207,7 @@ func TestUploadsFail(t *testing.T) {
 	if !errors.Is(err, injected) || !strings.Contains(err.Error(), "the progress is saved") {
 		t.Fatalf("backup with a failed upload: %v", err)
 	}
-	d := bs.dump(1)
+	d := bs.saved()
 	bs.consistent(d)
 	unfinished(t, d)
 	// A file is said to be stored when its version is in the database,
@@ -231,7 +231,7 @@ func TestUploadsFail(t *testing.T) {
 		t.Errorf("%d files said not to be stored, want 1:\n%s", dropped, out)
 	}
 	out = bs.mustBackup(BackupOptions{})
-	if !strings.Contains(out, "Database db/1 from the local copy") || !strings.Contains(out, "Continuing backup 1") {
+	if !strings.Contains(out, "Database db/0.0000000000000000.1 from the local copy") || !strings.Contains(out, "Continuing backup 1") {
 		t.Errorf("continued backup:\n%s", out)
 	}
 	bs.readsBack(1, content)

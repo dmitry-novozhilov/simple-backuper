@@ -74,13 +74,13 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 	defer unlock()
 
 	prog.setPhase("loading the database")
-	dumps, err := s.dumps(ctx)
+	st, err := s.state(ctx)
 	if err != nil {
 		return err
 	}
-	d, err := s.loadUnsaved(dumps)
+	d, err := s.loadUnsaved(st)
 	if d == nil && err == nil {
-		d, err = s.loadDB(ctx, dumps)
+		d, err = s.loadDB(ctx, st)
 	}
 	if err != nil {
 		return err
@@ -95,8 +95,8 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 		verbose: opts.Verbose, tui: opts.TUI, hook: opts.hook, prog: prog, live: start, checkpointBase: opts.checkpointEvery}
 	b.up = newUploads(ctx, b, s.cfg.Uploads)
 	prog.setUploads(b.up.gauge)
-	if len(dumps) > 0 {
-		b.saved = dumps[len(dumps)-1]
+	for _, dl := range st.deltas {
+		b.checkpointSize += dl.size
 	}
 	if b.checkpointBase == 0 {
 		b.checkpointBase = checkpointEvery
@@ -115,10 +115,10 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 	if err != nil {
 		return err
 	}
-	if b.space, err = newSpace(b, lastN, dumps); err != nil {
+	if b.space, err = newSpace(b, lastN, st); err != nil {
 		return err
 	}
-	if err := b.begin(dumps, opts.Name, now); err != nil {
+	if err := b.begin(opts.Name, now); err != nil {
 		return err
 	}
 	b.zstats = s.loadStats(d, b.n)
@@ -164,6 +164,9 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 	if err := b.saveStats(); err != nil {
 		return err
 	}
+	if err := d.PruneKeys(); err != nil {
+		return err
+	}
 	size, err := s.uploadDB(ctx, d, b.n)
 	if err != nil {
 		closed = true
@@ -177,10 +180,10 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 	if err := d.Close(); err != nil {
 		return err
 	}
-	if err := s.keepCopy(dump{b.n, size}); err != nil {
+	if err := s.keepCopy(); err != nil {
 		env.errorf("keep a local copy of the database: %v\n", err)
 	}
-	if err := s.pruneDumps(ctx, dumps, b.n); err != nil {
+	if err := s.pruneDumps(ctx, b.n); err != nil {
 		env.errorf("delete old database dumps: %v\n", err)
 	}
 	disp.stop()
@@ -216,6 +219,7 @@ type backup struct {
 	deadline time.Time
 	paths    map[int64]string
 	rd       *cdc.Reader
+	run      runKey             // the keys of the parts it writes derive from it
 	zstats   *compression.Stats // what compressing saved, by class of data
 	enc      *encoders
 	pre      *prefetch
@@ -234,8 +238,7 @@ type backup struct {
 	checkpointBase  time.Duration
 	checkpointEvery time.Duration
 	lastCheckpoint  time.Time
-	checkpointSize  int64 // of db/<N> in the storage, 0 if none yet
-	saved           dump  // the newest dump in the storage, {0, 0} for none
+	checkpointSize  int64 // of the deltas on the newest dump in the storage
 }
 
 type stats struct {

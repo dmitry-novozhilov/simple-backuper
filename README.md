@@ -164,7 +164,9 @@ or, with the `replica` section in the config, just `simple-backuper replicate`. 
 meta           the parameters of the password derivation and the chunking, the signing key, the sealed host key; signed
 lock           the host that is backing up right now and since when
 db/<N>         the database after backup N, zstd-compressed SQLite with a signature; the three newest are kept
+db/<N>.<s>.<k> the k-th delta on db/<N> while a backup runs, s naming db/<N> by its signature
 parts/ab/<id>  the parts: sequences of encrypted frames, named by the hash of their ciphertext; ab is the first byte of the id
+parts/ab/<id>.pack  packs of parts under 1 MB, one after another
 ```
 
 The parts are spread over 256 prefixes because servers that keep an object as a directory on a file system, RustFS and MinIO among them, are bound by the file system's limit of subdirectories in one directory: ext4 without `dir_nlink` stops at 65000, and each backed up file makes at least one part.
@@ -190,6 +192,12 @@ Tested against:
 - Frames are at least 1 MiB, so deduplication does not see changes finer than that, and a new part is at most 64 MiB.
 - The database is downloaded at the start of every run unless the local copy is current, and uploaded whole at the end. A million files make on the order of a hundred megabytes of it.
 - Symlinks are stored as symlinks and never followed. Sockets, devices and FIFOs are skipped. Hard links are stored as separate files.
+
+## Upgrading from an earlier build of this one
+
+The first command with the keys rewrites the database to the current schema: parts are referred to by number, names are 12 bytes shorter, and the indexes and part ids no longer go into the dump. The first backup after that uploads it, and it can no longer be read by an earlier build. Parts written before keep a key of their own sealed per part, 80 bytes each in the database; `simple-backuper rekey`, which may be given the same password again, wraps them in 32 bytes. Other hosts of the storage then run `connect` again.
+
+While a backup runs, its saves of progress upload only what changed, as deltas next to the last full dump; the end of each backup uploads the whole database and drops the deltas.
 
 ## Coming from the Perl version
 

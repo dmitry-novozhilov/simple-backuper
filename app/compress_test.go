@@ -41,7 +41,12 @@ func jpeg(seed int64, n int) []byte {
 // zstatsOf reads the compression statistics of db/<n>.
 func (bs *bsite) zstatsOf(n int64) *compression.Stats {
 	bs.t.Helper()
-	d := bs.dump(n)
+	return bs.zstatsIn(bs.dump(n), n)
+}
+
+// zstatsIn reads the compression statistics of a database.
+func (bs *bsite) zstatsIn(d *db.DB, n int64) *compression.Stats {
+	bs.t.Helper()
 	_, hk := bs.loaded()
 	sealed, ok, err := d.Blob(statsBlob)
 	if err != nil || !ok {
@@ -189,7 +194,7 @@ func TestCompressionStatsResume(t *testing.T) {
 	if _, err := bs.backupCtx(ctx, BackupOptions{checkpointEvery: -1, hook: hook}); err == nil {
 		t.Fatal("the backup was not interrupted")
 	}
-	zs := bs.zstatsOf(1)
+	zs := bs.zstatsIn(bs.saved(), 1)
 	c := zs.Class(compression.Pair, "dat", "00010203")
 	if c == nil || c.Plain < bs.zmin || c.Worth() {
 		t.Fatalf("saved with the progress: %+v", c)

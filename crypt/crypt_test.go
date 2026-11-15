@@ -179,14 +179,34 @@ func TestNames(t *testing.T) {
 	if _, err := hk.DecryptName(ctx, bad); err == nil {
 		t.Error("tampered name decrypted")
 	}
-	if _, err := hk.DecryptName(ctx, enc[:27]); err == nil || !strings.Contains(err.Error(), "27 bytes") {
+	bad = slices.Clone(enc)
+	bad[0] ^= 1
+	if _, err := hk.DecryptName(ctx, bad); err == nil {
+		t.Error("name with a tampered IV decrypted")
+	}
+	if _, err := hk.DecryptName(ctx, enc[:15]); err == nil || !strings.Contains(err.Error(), "15 bytes") {
 		t.Errorf("short name: %v", err)
 	}
 	// Context and plaintext are hashed unambiguously: "ab"+"c" and
-	// "a"+"bc" must not share a nonce.
+	// "a"+"bc" must not share an IV.
 	n1, n2 := hk.EncryptName([]byte("ab"), []byte("c")), hk.EncryptName([]byte("a"), []byte("bc"))
-	if bytes.Equal(n1[:nameNonceLen], n2[:nameNonceLen]) {
-		t.Error("nonce collision between shifted context and plaintext")
+	if bytes.Equal(n1[:sivLen], n2[:sivLen]) {
+		t.Error("IV collision between shifted context and plaintext")
+	}
+
+	// Names of before: GCM, 28 bytes more, read by DecryptNameV1 only.
+	old := hk.encryptNameV1(ctx, name)
+	if len(old) != len(name)+BlobOverhead {
+		t.Errorf("old name of %d bytes", len(old))
+	}
+	if got, err := hk.DecryptNameV1(ctx, old); err != nil || !bytes.Equal(got, name) {
+		t.Errorf("DecryptNameV1: %q, %v", got, err)
+	}
+	if _, err := hk.DecryptName(ctx, old); err == nil {
+		t.Error("an old name decrypts as a new one")
+	}
+	if _, err := hk.DecryptNameV1(ctx, enc); err == nil {
+		t.Error("a new name decrypts as an old one")
 	}
 	if empty := hk.EncryptName(ctx, nil); len(empty) != NameOverhead {
 		t.Errorf("empty name encrypts to %d bytes", len(empty))
@@ -222,8 +242,8 @@ func TestBlobs(t *testing.T) {
 	hk := NewHostKey()
 	plain := []byte("compression statistics")
 	a, b := hk.SealBlob("stats", plain), hk.SealBlob("stats", plain)
-	if bytes.Equal(a, b) || len(a) != len(plain)+NameOverhead {
-		t.Errorf("sealed twice: %x and %x; want different nonces and %d bytes", a, b, len(plain)+NameOverhead)
+	if bytes.Equal(a, b) || len(a) != len(plain)+BlobOverhead {
+		t.Errorf("sealed twice: %x and %x; want different nonces and %d bytes", a, b, len(plain)+BlobOverhead)
 	}
 	got, err := HostKeyFrom(hk.Bytes()).OpenBlob("stats", a)
 	if err != nil || !bytes.Equal(got, plain) {
@@ -235,11 +255,38 @@ func TestBlobs(t *testing.T) {
 	if _, err := NewHostKey().OpenBlob("stats", a); err == nil {
 		t.Error("another host key opened the blob")
 	}
-	if _, err := hk.OpenBlob("stats", a[:NameOverhead-1]); err == nil || !strings.Contains(err.Error(), "shorter") {
+	if _, err := hk.OpenBlob("stats", a[:BlobOverhead-1]); err == nil || !strings.Contains(err.Error(), "shorter") {
 		t.Errorf("short blob: %v", err)
 	}
 	// The names key is not the blobs key.
 	if _, err := hk.DecryptName([]byte("stats"), a); err == nil {
 		t.Error("a blob decrypts as a name")
+	}
+}
+
+// TestPartKey: keys of parts derive from the key of a run and a number,
+// each its own; a key of a part's own wraps and comes back.
+func TestPartKey(t *testing.T) {
+	run, other := RandomKey(), RandomKey()
+	k1, err := PartKey(run, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k1b, _ := PartKey(run, 1, nil)
+	k2, _ := PartKey(run, 2, nil)
+	k1o, _ := PartKey(other, 1, nil)
+	if k1 != k1b || k1 == k2 || k1 == k1o || k1 == run {
+		t.Error("keys of parts do not depend on run and number alone")
+	}
+	own := RandomKey()
+	wrapped := WrapKey(run, 7, own)
+	if got, err := PartKey(run, 7, wrapped); err != nil || got != own {
+		t.Errorf("unwrapped %x, %v; want %x", got, err, own)
+	}
+	if got, _ := PartKey(run, 8, wrapped); got == own {
+		t.Error("unwrapped with another number")
+	}
+	if _, err := PartKey(run, 7, wrapped[:31]); err == nil || !strings.Contains(err.Error(), "31 bytes") {
+		t.Errorf("short wrapped key: %v", err)
 	}
 }

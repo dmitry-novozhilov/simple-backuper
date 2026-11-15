@@ -110,14 +110,19 @@ func TestBackupInterrupted(t *testing.T) {
 	if o := bs.objects(meta.LockName); len(o) != 0 {
 		t.Errorf("lock left behind: %v", o)
 	}
-	// The database saved on the way out stays as the local copy of db/2,
-	// for the next run not to download it.
-	if dumps := bs.objects("db/2"); len(dumps) != 1 {
-		t.Errorf("dumps: %v", dumps)
-	} else if _, err := os.Stat(filepath.Join(filepath.Dir(bs.cfg), copyName(dump{2, dumps[0].Size}))); err != nil {
-		t.Errorf("no local copy of db/2: %v", err)
+	// The progress saved on the way out goes up as deltas on db/1, and
+	// the database stays as the local copy, for the next run not to
+	// download it.
+	if dumps := bs.objects("db/2"); len(dumps) != 0 {
+		t.Errorf("a full dump of an unfinished backup: %v", dumps)
 	}
-	d := bs.dump(2)
+	if deltas := bs.objects("db/1."); len(deltas) == 0 {
+		t.Error("no deltas on db/1")
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(bs.cfg), copyDB)); err != nil {
+		t.Errorf("no local copy: %v", err)
+	}
+	d := bs.saved()
 	bs.consistent(d)
 	if b := unfinished(t, d); b.Name != "two" {
 		t.Errorf("unfinished backup %+v", b)
@@ -201,7 +206,7 @@ func TestBackupInterruptedInFile(t *testing.T) {
 	if _, err := bs.backupCtx(ctx, BackupOptions{hook: hook}); err == nil || !strings.Contains(err.Error(), "interrupted") {
 		t.Fatalf("interrupted backup: %v", err)
 	}
-	d := bs.dump(1)
+	d := bs.saved()
 	bs.consistent(d)
 	n := countParts(d)
 	if n < 4 {
@@ -225,7 +230,7 @@ func TestBackupInterruptedInFile(t *testing.T) {
 	if _, err := bs.backupCtx(ctx, BackupOptions{hook: hook}); err == nil {
 		t.Fatal("interrupted backup succeeded")
 	}
-	half := countParts(bs.dump(2)) - n
+	half := countParts(bs.saved()) - n
 	if half < 3 {
 		t.Errorf("%d parts of other.bin saved, want 3 or more", half)
 	}

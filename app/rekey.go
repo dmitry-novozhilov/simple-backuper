@@ -9,6 +9,7 @@ import (
 
 	"github.com/dmitry-novozhilov/simple-backuper/config"
 	"github.com/dmitry-novozhilov/simple-backuper/crypt"
+	"github.com/dmitry-novozhilov/simple-backuper/db"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 )
 
@@ -69,48 +70,48 @@ func Rekey(ctx context.Context, env *Env) error {
 		return err
 	}
 	defer unlock()
-	dumps, err := s.dumps(ctx)
+	st, err := s.state(ctx)
 	if err != nil {
 		return err
 	}
-	var latest dump
-	if len(dumps) > 0 {
-		latest = dumps[len(dumps)-1]
+	var saved int64 // the full dump that holds the database now
+	if !st.empty() {
 		// From the storage, whose signature tells whether a rekey cut
 		// short has sealed it already, not from a local copy.
 		dropCopies(s.workDir)
-		d, err := s.loadDB(ctx, dumps)
+		d, err := s.loadDB(ctx, st)
 		var bad badSignature
 		resumed := errors.As(err, &bad)
 		if resumed {
 			current := s.signPub
 			s.signPub = signer.Public()
-			d, err = s.loadDB(ctx, dumps)
+			d, err = s.loadDB(ctx, st)
 			switch {
 			case err == nil:
 				env.printf("The database is already sealed to the new password, finishing\n")
 			case errors.As(err, &bad):
 				s.signPub = current
-				return cutByOther(s.cfg.Storage, dumps)
+				return cutByOther(s.cfg.Storage, st.dumps)
 			}
 		}
 		if err != nil {
 			return err
 		}
+		saved = st.newest().n
 		if !resumed {
-			err = d.ResealParts(func(id [32]byte, sealed []byte) ([]byte, error) {
-				key, err := old.Open(sealed)
-				if err != nil {
-					return nil, fmt.Errorf("part %x: %w", id, err)
-				}
-				return crypt.Seal(secrets.EncPub, key), nil
-			})
-			if err != nil {
+			if err := reseal(d, old, secrets); err != nil {
 				d.Close()
 				return err
 			}
 			s.signer = signer
-			if latest.size, err = s.uploadDB(ctx, d, latest.n); err != nil {
+			// The deltas go into the full dump: they are signed by the
+			// old key. A backup cut short names it.
+			last, err := d.LastN()
+			if err == nil {
+				saved = max(saved, last)
+				_, err = s.uploadDB(ctx, d, saved)
+			}
+			if err != nil {
 				d.Close()
 				return err
 			}
@@ -129,14 +130,21 @@ func Rekey(ctx context.Context, env *Env) error {
 	if err := s.st.Put(ctx, meta.MetaName, bytes.NewReader(data), int64(len(data))); err != nil {
 		return fmt.Errorf("%w; run rekey again with the same passwords to finish", err)
 	}
-	if len(dumps) > 0 {
-		// The older dumps are signed by the old key: useless now.
-		for _, o := range dumps[:len(dumps)-1] {
-			if err := s.st.Delete(ctx, meta.DBName(o.n)); err != nil {
-				env.errorf("delete %s, which the old keys signed: %v\n", meta.DBName(o.n), err)
+	if saved > 0 {
+		// The other dumps and the deltas are signed by the old key:
+		// useless now.
+		objs, err := s.st.List(ctx, meta.DBPrefix)
+		if err != nil {
+			env.errorf("list the dumps the old keys signed: %v\n", err)
+		}
+		for _, o := range objs {
+			if o.Name != meta.DBName(saved) {
+				if err := s.st.Delete(ctx, o.Name); err != nil {
+					env.errorf("delete %s, which the old keys signed: %v\n", o.Name, err)
+				}
 			}
 		}
-		if err := s.keepCopy(latest); err != nil {
+		if err := s.keepCopy(); err != nil {
 			env.errorf("keep a local copy of the database: %v\n", err)
 		}
 	}
@@ -158,4 +166,41 @@ func cutByOther(storage string, dumps []dump) error {
 		msg += fmt.Sprintf(". If it is lost, delete %s from the storage: backups go on from %s under the current password, and the next backup stores again what has changed since", latest, meta.DBName(dumps[len(dumps)-2].n))
 	}
 	return errors.New(msg)
+}
+
+// reseal is rekey's work on the database: the keys of runs are sealed to
+// the new password, and the keys of parts' own, written before keys of
+// runs, are wrapped under a new key of a run (spec, section 3), which
+// takes 32 bytes a part rather than 80.
+func reseal(d *db.DB, old, secrets *crypt.Secrets) error {
+	run := crypt.RandomKey()
+	runN, err := d.AddKey(crypt.Seal(secrets.EncPub, run[:]))
+	if err != nil {
+		return err
+	}
+	var seq int64
+	err = d.Rekey(func(n int64, sealed []byte) ([]byte, error) {
+		if n == runN {
+			return sealed, nil
+		}
+		key, err := old.Open(sealed)
+		if err != nil {
+			return nil, fmt.Errorf("key %d: %w", n, err)
+		}
+		return crypt.Seal(secrets.EncPub, key), nil
+	}, func(id [32]byte, sealed []byte) (db.PartKey, error) {
+		own, err := old.Open(sealed)
+		if err != nil {
+			return db.PartKey{}, fmt.Errorf("part %x: %w", id, err)
+		}
+		if len(own) != 32 {
+			return db.PartKey{}, fmt.Errorf("part %x: a key of %d bytes", id, len(own))
+		}
+		seq++
+		return db.PartKey{Run: runN, Seq: seq, Wrapped: crypt.WrapKey(run, seq, [32]byte(own))}, nil
+	})
+	if err != nil {
+		return err
+	}
+	return d.PruneKeys()
 }

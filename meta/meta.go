@@ -49,6 +49,46 @@ func ParseDBName(name string) (int64, bool) {
 	return n, true
 }
 
+// DeltaName is the k-th delta (spec, section 6) on the dump db/<base>
+// whose signature starts with sig: the start of the signature tells it
+// from another dump of the name, which a delta must never be applied to.
+func DeltaName(base int64, sig []byte, k int) string {
+	return fmt.Sprintf("%s%d.%x.%d", DBPrefix, base, sig[:min(len(sig), deltaSig)], k)
+}
+
+const deltaSig = 8 // bytes of the base's signature in a delta's name
+
+// ParseDeltaName returns what a delta's name says: the dump it goes on, the
+// start of that dump's signature, and its place in the chain, from 1.
+func ParseDeltaName(name string) (base int64, sig []byte, k int, ok bool) {
+	s, ok := strings.CutPrefix(name, DBPrefix)
+	if !ok {
+		return 0, nil, 0, false
+	}
+	fields := strings.Split(s, ".")
+	if len(fields) != 3 {
+		return 0, nil, 0, false
+	}
+	base, err := strconv.ParseInt(fields[0], 10, 64)
+	if err != nil || base < 0 {
+		return 0, nil, 0, false
+	}
+	if sig, err = hex.DecodeString(fields[1]); err != nil || len(sig) != deltaSig {
+		return 0, nil, 0, false
+	}
+	k, err = strconv.Atoi(fields[2])
+	if err != nil || k < 1 || DeltaName(base, sig, k) != name {
+		return 0, nil, 0, false
+	}
+	return base, sig, k, true
+}
+
+// DeltaSigMatches tells whether a delta's start of a signature is that of
+// the dump sig.
+func DeltaSigMatches(start, sig []byte) bool {
+	return len(start) == deltaSig && len(sig) >= deltaSig && string(start) == string(sig[:deltaSig])
+}
+
 // PartListPrefixes split the parts for listing, parts/0 to parts/f by the
 // first hex digit of the id: each is listed apart, and the listings can
 // go at once. Sixteen keep the cost low, since every listing takes at

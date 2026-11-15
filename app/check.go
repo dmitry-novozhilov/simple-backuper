@@ -46,6 +46,7 @@ func Check(ctx context.Context, env *Env, opts CheckOptions) error {
 		return err
 	}
 	var dumps []dump
+	deltas := 0
 	parts := map[[32]byte]int64{}
 	packs := map[[32]byte]int64{}
 	for _, o := range objs {
@@ -56,6 +57,8 @@ func Check(ctx context.Context, env *Env, opts CheckOptions) error {
 		case strings.HasPrefix(o.Name, meta.DBPrefix):
 			if n, ok := meta.ParseDBName(o.Name); ok {
 				dumps = append(dumps, dump{n, o.Size})
+			} else if _, _, _, ok := meta.ParseDeltaName(o.Name); ok {
+				deltas++
 			} else {
 				c.problem("stray object", o.Name)
 			}
@@ -72,20 +75,27 @@ func Check(ctx context.Context, env *Env, opts CheckOptions) error {
 		}
 	}
 	slices.SortFunc(dumps, func(a, b dump) int { return int(a.n - b.n) })
-	env.printf("Storage %s: %d objects, %d parts, %d packs of small parts, %d database dumps\n", s.cfg.Storage, len(objs), len(parts), len(packs), len(dumps))
-	if len(dumps) == 0 {
+	env.printf("Storage %s: %d objects, %d parts, %d packs of small parts, %d database dumps and %d deltas\n", s.cfg.Storage, len(objs), len(parts), len(packs), len(dumps), deltas)
+	if len(dumps)+deltas == 0 {
 		if len(parts)+len(packs) > 0 {
 			c.problem("parts without a database", fmt.Sprintf("%d objects", len(parts)+len(packs)))
 		}
 		return c.verdict()
 	}
-	d, err := s.loadDB(ctx, dumps)
+	st, err := s.state(ctx)
+	if err != nil {
+		return err
+	}
+	if len(st.stale) > 0 {
+		env.printf("%d deltas of the database on an older dump, which the next backup deletes: a save cut short\n", len(st.stale))
+	}
+	d, err := s.loadDB(ctx, st)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		d.Close()
-		if err := s.keepCopy(dumps[len(dumps)-1]); err != nil {
+		if err := s.keepCopy(); err != nil {
 			env.errorf("keep a local copy of the database: %v\n", err)
 		}
 	}()

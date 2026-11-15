@@ -21,6 +21,7 @@ import (
 	"crypto/sha512"
 	"encoding/binary"
 	"fmt"
+	"strconv"
 
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/curve25519"
@@ -31,7 +32,9 @@ const (
 	SaltLen        = 16
 	SealedOverhead = box.AnonymousOverhead    // 48: ephemeral public key and tag
 	SigLen         = ed25519.SignatureSize    // 64
-	NameOverhead   = nameNonceLen + gcmTagLen // 28
+	NameOverhead   = sivLen                   // 16: the synthetic IV
+	BlobOverhead   = nameNonceLen + gcmTagLen // 28: nonce and tag
+	sivLen         = 16
 	nameNonceLen   = 12
 	gcmTagLen      = 16
 )
@@ -195,8 +198,10 @@ type HostKey struct {
 	mac   []byte
 	nonce []byte
 	gear  [32]byte
-	names cipher.AEAD
+	names cipher.AEAD // names before 2026-11-15, see DecryptNameV1
 	blobs cipher.AEAD
+	siv   cipher.Block // names: the cipher, and the key of their IVs
+	sivIV []byte
 }
 
 // NewHostKey returns a fresh random host key.
@@ -212,6 +217,11 @@ func HostKeyFrom(raw [32]byte) *HostKey {
 	copy(h.gear[:], expand(raw[:], "gear"))
 	h.names = newGCM(expand(raw[:], "names"))
 	h.blobs = newGCM(expand(raw[:], "blobs"))
+	block, err := aes.NewCipher(expand(raw[:], "names-siv"))
+	if err != nil {
+		panic(err) // the key length is constant
+	}
+	h.siv, h.sivIV = block, expand(raw[:], "names-siv-iv")
 	return h
 }
 
@@ -256,24 +266,49 @@ func (h *HostKey) MAC(plain []byte) (mac [16]byte) {
 }
 
 // EncryptName encrypts a file name, a symlink target or an owner name
-// bound to a context, such as the id of the parent directory: AES-256-GCM
-// with the context as additional data and a nonce derived from context and
-// plaintext. The same plaintext in the same context gives the same
-// ciphertext, so the host finds a file by its encrypted name. The result
-// is NameOverhead bytes longer than the plaintext.
+// bound to a context, such as the id of the parent directory, as SIV: the
+// IV is a keyed hash of context and plaintext, and AES-256-CTR under it
+// encrypts the plaintext. The same plaintext in the same context gives the
+// same ciphertext, so the host finds a file by its encrypted name, and the
+// IV authenticates as a tag does: decryption checks that it hashes back.
+// The result is NameOverhead bytes longer than the plaintext.
 func (h *HostKey) EncryptName(ctx, plain []byte) []byte {
-	m := hmac.New(sha256.New, h.nonce)
+	iv := h.nameIV(ctx, plain)
+	out := make([]byte, sivLen+len(plain))
+	copy(out, iv)
+	cipher.NewCTR(h.siv, iv).XORKeyStream(out[sivLen:], plain)
+	return out
+}
+
+func (h *HostKey) nameIV(ctx, plain []byte) []byte {
+	m := hmac.New(sha256.New, h.sivIV)
 	m.Write(binary.BigEndian.AppendUint32(nil, uint32(len(ctx))))
 	m.Write(ctx)
 	m.Write(plain)
-	nonce := m.Sum(nil)[:nameNonceLen:nameNonceLen]
-	return h.names.Seal(nonce, nonce, plain, ctx)
+	return m.Sum(nil)[:sivLen]
 }
 
 // DecryptName reverses EncryptName in the same context.
 func (h *HostKey) DecryptName(ctx, encrypted []byte) ([]byte, error) {
-	if len(encrypted) < NameOverhead {
-		return nil, fmt.Errorf("crypt: encrypted name of %d bytes is shorter than nonce and tag, %d", len(encrypted), NameOverhead)
+	if len(encrypted) < sivLen {
+		return nil, fmt.Errorf("crypt: encrypted name of %d bytes is shorter than its IV, %d", len(encrypted), sivLen)
+	}
+	iv := encrypted[:sivLen]
+	plain := make([]byte, len(encrypted)-sivLen)
+	cipher.NewCTR(h.siv, iv).XORKeyStream(plain, encrypted[sivLen:])
+	if !hmac.Equal(iv, h.nameIV(ctx, plain)) {
+		return nil, fmt.Errorf("crypt: encrypted name of %d bytes in context %x: wrong host key, context or corrupt data", len(encrypted), ctx)
+	}
+	return plain, nil
+}
+
+// DecryptNameV1 decrypts a name as written before 2026-11-15: AES-256-GCM
+// with a nonce derived from context and plaintext, 28 bytes longer than
+// the plaintext. A database of such names is rewritten as EncryptName
+// writes them.
+func (h *HostKey) DecryptNameV1(ctx, encrypted []byte) ([]byte, error) {
+	if len(encrypted) < BlobOverhead {
+		return nil, fmt.Errorf("crypt: encrypted name of %d bytes is shorter than nonce and tag, %d", len(encrypted), BlobOverhead)
 	}
 	plain, err := h.names.Open(nil, encrypted[:nameNonceLen], encrypted[nameNonceLen:], ctx)
 	if err != nil {
@@ -282,9 +317,19 @@ func (h *HostKey) DecryptName(ctx, encrypted []byte) ([]byte, error) {
 	return plain, nil
 }
 
+// encryptNameV1 is the encryption DecryptNameV1 reverses, for the tests.
+func (h *HostKey) encryptNameV1(ctx, plain []byte) []byte {
+	m := hmac.New(sha256.New, h.nonce)
+	m.Write(binary.BigEndian.AppendUint32(nil, uint32(len(ctx))))
+	m.Write(ctx)
+	m.Write(plain)
+	nonce := m.Sum(nil)[:nameNonceLen:nameNonceLen]
+	return h.names.Seal(nonce, nonce, plain, ctx)
+}
+
 // SealBlob encrypts a blob the host keeps in the database, such as the
 // compression statistics: AES-256-GCM under a key of its own with a random
-// nonce, bound to the name of the blob. The result is NameOverhead bytes
+// nonce, bound to the name of the blob. The result is BlobOverhead bytes
 // longer than the plaintext.
 func (h *HostKey) SealBlob(name string, plain []byte) []byte {
 	nonce := make([]byte, nameNonceLen, nameNonceLen+len(plain)+gcmTagLen)
@@ -294,12 +339,48 @@ func (h *HostKey) SealBlob(name string, plain []byte) []byte {
 
 // OpenBlob reverses SealBlob under the same name.
 func (h *HostKey) OpenBlob(name string, sealed []byte) ([]byte, error) {
-	if len(sealed) < NameOverhead {
-		return nil, fmt.Errorf("crypt: blob %s of %d bytes is shorter than nonce and tag, %d", name, len(sealed), NameOverhead)
+	if len(sealed) < BlobOverhead {
+		return nil, fmt.Errorf("crypt: blob %s of %d bytes is shorter than nonce and tag, %d", name, len(sealed), BlobOverhead)
 	}
 	plain, err := h.blobs.Open(nil, sealed[:nameNonceLen], sealed[nameNonceLen:], []byte(name))
 	if err != nil {
 		return nil, fmt.Errorf("crypt: blob %s of %d bytes: wrong host key, name or corrupt data", name, len(sealed))
 	}
 	return plain, nil
+}
+
+// Keys of parts (spec, section 3). A run of backup draws a key, seals it
+// to EncPub once, and derives the key of each part it writes from it and
+// a number: the database holds the number, not 80 bytes of a sealed key
+// per part. A part written before keeps its own key, which rekey wraps:
+// XOR the key derived for a number of the new run.
+
+// PartKey derives the key of a part from the key of its run and its
+// number, and unwraps it with wrapped when that is not nil.
+func PartKey(run [32]byte, seq int64, wrapped []byte) ([32]byte, error) {
+	k, err := hkdf.Key(sha256.New, run[:], nil, "part "+strconv.FormatInt(seq, 10), 32)
+	if err != nil {
+		panic(err) // only for bad lengths, which are constant here
+	}
+	key := [32]byte(k)
+	if wrapped == nil {
+		return key, nil
+	}
+	if len(wrapped) != len(key) {
+		return key, fmt.Errorf("crypt: wrapped key of %d bytes, want %d", len(wrapped), len(key))
+	}
+	for i := range key {
+		key[i] ^= wrapped[i]
+	}
+	return key, nil
+}
+
+// WrapKey wraps a key of a part's own for PartKey to give back from the
+// key of a run and a number.
+func WrapKey(run [32]byte, seq int64, own [32]byte) []byte {
+	pad, _ := PartKey(run, seq, nil)
+	for i := range pad {
+		pad[i] ^= own[i]
+	}
+	return pad[:]
 }

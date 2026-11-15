@@ -32,20 +32,20 @@ func Ls(ctx context.Context, env *Env, opts LsOptions) error {
 		return err
 	}
 	defer flock.Close()
-	dumps, err := s.dumps(ctx)
+	st, err := s.state(ctx)
 	if err != nil {
 		return err
 	}
-	if len(dumps) == 0 {
+	if st.empty() {
 		return fmt.Errorf("storage %s holds no backups", s.cfg.Storage)
 	}
-	d, err := s.loadDB(ctx, dumps)
+	d, err := s.loadDB(ctx, st)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		d.Close()
-		if err := s.keepCopy(dumps[len(dumps)-1]); err != nil {
+		if err := s.keepCopy(); err != nil {
 			env.errorf("keep a local copy of the database: %v\n", err)
 		}
 	}()

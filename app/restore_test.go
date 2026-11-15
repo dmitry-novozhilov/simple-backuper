@@ -131,7 +131,7 @@ func TestRestore(t *testing.T) {
 		t.Errorf("second restore:\n%s", out)
 	}
 	// The database copy is back in place for the next backup.
-	if copies, _ := filepath.Glob(filepath.Join(bs.dir, "db-2-*.sqlite")); len(copies) != 1 {
+	if copies, _ := filepath.Glob(filepath.Join(bs.dir, copyDB)); len(copies) != 1 {
 		t.Errorf("database copies after restore: %v", copies)
 	}
 

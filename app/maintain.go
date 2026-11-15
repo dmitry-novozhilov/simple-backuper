@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/dmitry-novozhilov/simple-backuper/compression"
-	"github.com/dmitry-novozhilov/simple-backuper/crypt"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 	"github.com/dmitry-novozhilov/simple-backuper/part"
@@ -363,7 +362,10 @@ func (b *backup) rewrite(ext, sig string, old *db.Part, frames [][]byte) (*db.Pa
 		}()
 	}
 	wg.Wait()
-	key := crypt.RandomKey()
+	key, dbKey, err := b.partKey()
+	if err != nil {
+		return nil, nil, err
+	}
 	var buf bytes.Buffer
 	w, err := part.NewWriter(&buf, key)
 	if err != nil {
@@ -377,7 +379,7 @@ func (b *backup) rewrite(ext, sig string, old *db.Part, frames [][]byte) (*db.Pa
 		}
 		recs[i] = db.Frame{MAC: old.Frames[i].MAC, CipherHash: f.CipherHash, BodyLen: f.BodyLen}
 	}
-	np := db.NewPart(crypt.Seal(b.cfg.EncPub, key[:]), recs)
+	np := db.NewPart(dbKey, recs)
 	np.ZBest = true
 	if float64(np.Size) > float64(old.Size)*recompressGain {
 		return nil, nil, b.checked(old)

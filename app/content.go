@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"github.com/dmitry-novozhilov/simple-backuper/compression"
-	"github.com/dmitry-novozhilov/simple-backuper/crypt"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 	"github.com/dmitry-novozhilov/simple-backuper/part"
@@ -131,6 +130,7 @@ type fileWriter struct {
 	}
 	cur    *part.Writer // pending new part, nil if none
 	key    part.Key
+	dbKey  db.PartKey // how the database derives key
 	frames []db.Frame
 	buf    *bytes.Buffer // what cur wrote, handed to the upload by flush
 }
@@ -186,7 +186,10 @@ func (fw *fileWriter) write(ctx context.Context, f *pframe) error {
 		}
 	}
 	if fw.cur == nil {
-		fw.key = crypt.RandomKey()
+		var err error
+		if fw.key, fw.dbKey, err = fw.b.partKey(); err != nil {
+			return err
+		}
 		fw.buf = fw.b.up.buffer()
 		w, err := part.NewWriter(fw.buf, fw.key)
 		if err != nil {
@@ -217,7 +220,7 @@ func (fw *fileWriter) write(ctx context.Context, f *pframe) error {
 // in the index at once; the database gets it when it lands, see uploads.
 func (fw *fileWriter) flush(ctx context.Context) error {
 	b := fw.b
-	p := db.NewPart(crypt.Seal(b.cfg.EncPub, fw.key[:]), fw.frames)
+	p := db.NewPart(fw.dbKey, fw.frames)
 	p.ZBest = true // compressed by the rule of spec section 5.1
 	b.partQueued()
 	if err := b.space.ensure(ctx, p.Size, fw.out); err != nil {

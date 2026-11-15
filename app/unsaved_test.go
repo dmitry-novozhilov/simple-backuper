@@ -78,22 +78,23 @@ func TestSaveFailsInTheWalk(t *testing.T) {
 	if st.puts != 4 {
 		t.Errorf("%d uploads of the database, want 4: the failed one is not tried again", st.puts)
 	}
+	// The saves that went through are deltas on no dump yet.
 	saved := bs.objects(meta.DBPrefix)
-	if len(saved) != 1 {
-		t.Fatalf("dumps: %v", saved)
+	if len(saved) != 3 || !strings.HasPrefix(saved[0].Name, "db/0.0000000000000000.") {
+		t.Fatalf("saves: %v", saved)
 	}
 	metaRaw := get(t, bs.backend(), meta.MetaName)
-	want := unsavedName(dump{1, saved[0].Size}, metaRaw)
+	want := unsavedName(metaRaw)
 	if got := bs.kept(); !slices.Equal(got, []string{want}) {
 		t.Errorf("kept %q, want %q", got, want)
 	}
 	parts := bs.objects(meta.PartPrefix)
-	if len(parts) <= countParts(bs.dump(1)) {
-		t.Fatalf("%d parts in the storage, %d in db/1: none uploaded since the last save", len(parts), countParts(bs.dump(1)))
+	if len(parts) <= countParts(bs.saved()) {
+		t.Fatalf("%d parts in the storage, %d saved: none uploaded since the last save", len(parts), countParts(bs.saved()))
 	}
 
-	// One kept for another state of the storage is dropped.
-	stale := filepath.Join(filepath.Dir(bs.cfg), unsavedName(dump{1, saved[0].Size + 1}, metaRaw))
+	// One kept for another storage or password is dropped.
+	stale := filepath.Join(filepath.Dir(bs.cfg), unsavedName([]byte("another meta")))
 	if err := os.WriteFile(stale, []byte("stale"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -112,8 +113,11 @@ func TestSaveFailsInTheWalk(t *testing.T) {
 			t.Errorf("%s is gone", p.Name)
 		}
 	}
-	if got := bs.kept(); len(got) != 1 || !strings.HasPrefix(got[0], "db-1-") {
-		t.Errorf("after a backup that went through: %q, want the copy of db/1 alone", got)
+	if got := bs.kept(); !slices.Equal(got, []string{copyDB}) {
+		t.Errorf("after a backup that went through: %q, want the copy alone", got)
+	}
+	if saved := bs.objects(meta.DBPrefix); len(saved) != 1 || saved[0].Name != "db/1" {
+		t.Errorf("after a backup that went through: %v, want db/1 alone", saved)
 	}
 	bs.readsBack(1, content)
 }
@@ -130,7 +134,7 @@ func TestSaveFailsAtTheEnd(t *testing.T) {
 	if dumps := bs.objects(meta.DBPrefix); len(dumps) != 0 {
 		t.Fatalf("dumps: %v", dumps)
 	}
-	if got, want := bs.kept(), []string{unsavedName(dump{}, get(t, bs.backend(), meta.MetaName))}; !slices.Equal(got, want) {
+	if got, want := bs.kept(), []string{unsavedName(get(t, bs.backend(), meta.MetaName))}; !slices.Equal(got, want) {
 		t.Errorf("kept %q, want %q", got, want)
 	}
 	out := bs.mustBackup(BackupOptions{})

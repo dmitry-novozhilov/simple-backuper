@@ -28,16 +28,13 @@ type space struct {
 
 // newSpace builds the queue relative to the last finished backup and
 // counts what the storage holds.
-func newSpace(b *backup, lastN int64, dumps []dump) (*space, error) {
+func newSpace(b *backup, lastN int64, st *dbState) (*space, error) {
 	sp := &space{b: b, limit: b.cfg.SpaceLimit}
 	parts, err := b.d.PartsSize()
 	if err != nil {
 		return nil, err
 	}
-	sp.used = parts
-	for _, d := range dumps {
-		sp.used += d.size
-	}
+	sp.used = parts + st.bytes()
 	if sp.limit == 0 {
 		return sp, nil
 	}

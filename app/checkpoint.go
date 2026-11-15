@@ -23,7 +23,7 @@ const checkpointEvery = 10 * time.Minute
 
 // begin continues the last backup if a run left it unfinished, else
 // starts a new one named name, its start time by default.
-func (b *backup) begin(dumps []dump, name string, now time.Time) error {
+func (b *backup) begin(name string, now time.Time) error {
 	backups, err := b.d.Backups()
 	if err != nil {
 		return err
@@ -31,11 +31,6 @@ func (b *backup) begin(dumps []dump, name string, now time.Time) error {
 	if k := len(backups); k > 0 && backups[k-1].Finished == "" {
 		last := backups[k-1]
 		b.n, b.name, b.resumed = last.N, last.Name, true
-		for _, d := range dumps {
-			if d.n == b.n {
-				b.checkpointSize = d.size
-			}
-		}
 		b.env.printf("Continuing backup %d %q, started at %s and interrupted\n", b.n, b.name, last.Started)
 		if name != "" && name != last.Name {
 			b.env.errorf("the name %q is not used: the backup continued keeps its own\n", name)
@@ -86,23 +81,25 @@ func (b *backup) checkpoint(ctx context.Context) error {
 	if err := b.up.drain(); err != nil {
 		return err
 	}
-	if err := b.d.RecountGroupSeq(b.n); err != nil {
-		return err
-	}
+	// group_seq is recounted before the full dump at the end alone: it
+	// moves with every version added, and a delta would hold every part.
 	if err := b.saveStats(); err != nil {
 		return err
 	}
-	size, err := b.uploadDB(ctx, b.d, b.n)
-	if err != nil {
-		if ctx.Err() == nil {
-			return saveFailed{err}
-		}
+	var size int64
+	if changed, err := b.d.Changed(); err != nil {
 		return err
+	} else if changed > 0 {
+		if size, err = b.uploadDelta(ctx, b.d); err != nil {
+			if ctx.Err() == nil {
+				return saveFailed{err}
+			}
+			return err
+		}
 	}
 	b.emptyTrash(ctx)
-	b.space.used += size - b.checkpointSize
-	b.checkpointSize = size
-	b.saved = dump{b.n, size}
+	b.space.used += size
+	b.checkpointSize += size
 	b.stats.checkpoints++
 	b.lastCheckpoint = time.Now()
 	b.checkpointEvery = max(b.checkpointBase, 10*b.lastCheckpoint.Sub(start))
@@ -144,7 +141,7 @@ func (b *backup) abort(ctx context.Context, cause error) error {
 		// holds, and the next run opens it instead of downloading it.
 		err = b.d.Close()
 		if err == nil {
-			err = b.keepCopy(dump{b.n, b.checkpointSize})
+			err = b.keepCopy()
 		}
 		if err != nil {
 			b.env.errorf("keep a local copy of the database: %v\n", err)
@@ -163,7 +160,7 @@ func (b *backup) keepUnsaved(cause error) error {
 	}
 	err := b.d.Close()
 	if err == nil {
-		err = b.keepWork(unsavedName(b.saved, b.metaRaw))
+		err = b.keepWork(unsavedName(b.metaRaw))
 	}
 	if err != nil {
 		b.env.errorf("keep the database that could not be uploaded: %v\n", err)

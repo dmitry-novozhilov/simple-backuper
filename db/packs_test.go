@@ -124,12 +124,12 @@ func TestSmallParts(t *testing.T) {
 
 func TestReplacePart(t *testing.T) {
 	d := open(t)
-	old := mkPart('o', 2)
+	old, z := mkPart('o', 2), mkPart('z', 1)
 	old.GroupSeq = 5
-	addParts(t, d, old)
+	addParts(t, d, old, z)
 	v1 := addVersion(t, d, 1, 1, 1, old)
-	v2 := addVersion(t, d, 2, 1, 1, old, mkPart('z', 1))
-	p := NewPart([]byte("new key"), []Frame{{MAC: old.Frames[0].MAC, CipherHash: [16]byte{1}, BodyLen: 10}, {MAC: old.Frames[1].MAC, CipherHash: [16]byte{2}, BodyLen: 10}})
+	v2 := addVersion(t, d, 2, 1, 1, old, z)
+	p := NewPart(PartKey{Sealed: []byte("new key")}, []Frame{{MAC: old.Frames[0].MAC, CipherHash: [16]byte{1}, BodyLen: 10}, {MAC: old.Frames[1].MAC, CipherHash: [16]byte{2}, BodyLen: 10}})
 	p.ZBest = true
 	if err := d.ReplacePart(&old, &p); err != nil {
 		t.Fatal(err)
@@ -147,7 +147,7 @@ func TestReplacePart(t *testing.T) {
 	if _, ok, _ := d.Part(old.ID); ok {
 		t.Error("the old part is still there")
 	}
-	other := NewPart(nil, []Frame{{MAC: [16]byte{7}}, {MAC: old.Frames[1].MAC}})
+	other := NewPart(PartKey{}, []Frame{{MAC: [16]byte{7}}, {MAC: old.Frames[1].MAC}})
 	if err := d.ReplacePart(&p, &other); err == nil {
 		t.Error("replaced by a part of another plaintext")
 	}
@@ -159,8 +159,10 @@ func TestReplacePart(t *testing.T) {
 func TestExcluded(t *testing.T) {
 	d := open(t)
 	kept, gone, bare := addFile(t, d, 0, "kept", 5), addFile(t, d, 0, "gone", 5), addFile(t, d, 0, "bare", 5)
-	addVersion(t, d, kept, 1, 1, mkPart('k', 1))
-	addVersion(t, d, gone, 1, 1, mkPart('g', 1))
+	k, g := mkPart('k', 1), mkPart('g', 1)
+	addParts(t, d, k, g)
+	addVersion(t, d, kept, 1, 1, k)
+	addVersion(t, d, gone, 1, 1, g)
 	if err := d.SetPriorities(map[int64]int{kept: 0, gone: 0, bare: 0}); err != nil {
 		t.Fatal(err)
 	}

@@ -3,14 +3,11 @@ package app
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"crypto/sha512"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -18,7 +15,6 @@ import (
 
 	"github.com/dmitry-novozhilov/simple-backuper/config"
 	"github.com/dmitry-novozhilov/simple-backuper/crypt"
-	"github.com/dmitry-novozhilov/simple-backuper/db"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 	"github.com/dmitry-novozhilov/simple-backuper/storage"
 )
@@ -203,131 +199,6 @@ func (s *session) lockStorage(ctx context.Context, now time.Time) (func(), error
 
 // Database dumps
 
-// dump is a db/<n> object.
-type dump struct{ n, size int64 }
-
-// dumps lists the database dumps in the storage, oldest first.
-func (s *session) dumps(ctx context.Context) ([]dump, error) {
-	objs, err := s.st.List(ctx, meta.DBPrefix)
-	if err != nil {
-		return nil, err
-	}
-	var out []dump
-	for _, o := range objs {
-		if n, ok := meta.ParseDBName(o.Name); ok {
-			out = append(out, dump{n, o.Size})
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].n < out[j].n })
-	return out, nil
-}
-
-// The database is worked on as workDB in the work directory. After a
-// successful upload the file is renamed to name the dump it equals, and
-// the next run opens it instead of downloading when that dump is still
-// the newest. A leftover workDB is a crashed run's and is discarded.
-const workDB = "db.sqlite"
-
-func copyName(d dump) string { return fmt.Sprintf("db-%d-%d.sqlite", d.n, d.size) }
-
-// loadDB opens the database as of the newest dump: the local copy when
-// it is exactly that dump, else the dump downloaded and verified. With no
-// dump the database is new.
-func (s *session) loadDB(ctx context.Context, dumps []dump) (*db.DB, error) {
-	work := filepath.Join(s.workDir, workDB)
-	if err := os.Remove(work); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	var d *db.DB
-	var err error
-	if len(dumps) == 0 {
-		d, err = db.Open(work)
-	} else {
-		latest := dumps[len(dumps)-1]
-		d, err = s.openCopy(latest, work)
-		if d == nil && err == nil {
-			d, err = s.downloadDB(ctx, latest, work)
-		}
-	}
-	if err != nil {
-		return nil, err
-	}
-	dropCopies(s.workDir) // whatever remains is not the newest dump
-	return d, nil
-}
-
-// openCopy opens the local copy of a dump if there is one, moving it to
-// work. A copy that does not open is dropped: nil, nil means download.
-func (s *session) openCopy(latest dump, work string) (*db.DB, error) {
-	copy := filepath.Join(s.workDir, copyName(latest))
-	if err := os.Rename(copy, work); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	d, err := db.Open(work)
-	if err != nil {
-		s.env.errorf("local copy of %s: %v; downloading instead\n", meta.DBName(latest.n), err)
-		os.Remove(work)
-		return nil, nil
-	}
-	s.env.printf("Database %s from the local copy\n", meta.DBName(latest.n))
-	return d, nil
-}
-
-// downloadDB fetches a dump into a file next to work, verifies its
-// signature before parsing a byte of it, and loads it into work.
-func (s *session) downloadDB(ctx context.Context, o dump, work string) (*db.DB, error) {
-	name := meta.DBName(o.n)
-	s.env.printf("Downloading %s, %s\n", name, fmtSize(o.size))
-	r, err := s.st.Get(ctx, name, 0, -1)
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
-	tmp := work + ".dump"
-	f, err := os.Create(tmp)
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(tmp)
-	defer f.Close()
-	var src io.Reader = r
-	if s.phase != nil {
-		src = &downloadProgress{r: r, name: name, total: o.size, start: time.Now(), phase: s.phase}
-	}
-	n, err := io.Copy(f, src)
-	if err != nil {
-		return nil, fmt.Errorf("download %s: %w", name, err)
-	}
-	s.setPhase("loading the database")
-	if n != o.size {
-		return nil, fmt.Errorf("download %s: got %d bytes, listed as %d", name, n, o.size)
-	}
-	if n < crypt.SigLen {
-		return nil, fmt.Errorf("%s: %d bytes is shorter than a signature, %d", name, n, crypt.SigLen)
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	h := sha512.New()
-	if _, err := io.CopyN(h, f, n-crypt.SigLen); err != nil {
-		return nil, err
-	}
-	sig := make([]byte, crypt.SigLen)
-	if _, err := io.ReadFull(f, sig); err != nil {
-		return nil, err
-	}
-	if err := crypt.VerifyDigest(s.signPub, [64]byte(h.Sum(nil)), sig); err != nil {
-		return nil, badSignature{fmt.Errorf("storage %s: %s was not signed by this host's key: %w; if a change of password was cut short, run rekey again", s.cfg.Storage, name, err)}
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	return db.Load(io.LimitReader(f, n-crypt.SigLen), work)
-}
-
 // downloadProgress tells the display how a download goes, at most every
 // publishEvery: a large database takes a while on a slow link.
 type downloadProgress struct {
@@ -428,49 +299,6 @@ func dropCopies(workDir string) {
 	}
 }
 
-// uploadDB signs and uploads the database as db/<n> as one stream and
-// returns the size of the object.
-func (s *session) uploadDB(ctx context.Context, d *db.DB, n int64) (int64, error) {
-	pr, pw := io.Pipe()
-	type result struct {
-		size int64
-		err  error
-	}
-	done := make(chan result, 1)
-	go func() {
-		h := sha512.New()
-		cw := &countWriter{w: io.MultiWriter(pw, h)}
-		err := d.Dump(cw)
-		if err == nil {
-			_, err = pw.Write(s.signer.SignDigest([64]byte(h.Sum(nil))))
-		}
-		pw.CloseWithError(err)
-		done <- result{cw.n + crypt.SigLen, err}
-	}()
-	var src io.Reader = pr
-	if s.phase != nil {
-		p := &uploadProgress{r: pr, name: meta.DBName(n), start: time.Now(), phase: s.phase}
-		s.uploading.Store(p)
-		defer s.uploading.Store(nil)
-		src = p
-	}
-	err := s.st.Put(ctx, meta.DBName(n), src, -1)
-	pr.Close() // unblocks the dump if Put gave up early
-	res := <-done
-	// Put's error first: when it gives up, the dump fails only for
-	// writing into the closed pipe; when the dump fails, Put has its error.
-	if err != nil {
-		return 0, err
-	}
-	if res.err != nil {
-		return 0, res.err
-	}
-	return res.size, nil
-}
-
-// keepCopy renames the closed work database to name the dump it equals.
-func (s *session) keepCopy(d dump) error { return s.keepWork(copyName(d)) }
-
 // keepWork renames the closed work database, after making sure it is on
 // disk.
 func (s *session) keepWork(name string) error {
@@ -485,71 +313,6 @@ func (s *session) keepWork(name string) error {
 		return err
 	}
 	return os.Rename(work, filepath.Join(s.workDir, name))
-}
-
-// A backup that could not upload its database keeps it as unsavedName
-// instead: everything that landed is in it, so it agrees with the
-// storage, and the next backup continues from it rather than from the
-// newest dump, which would leave the parts uploaded since to be deleted
-// as strays. The name binds it to that dump, {0, 0} for none, and to the
-// storage's meta, which a new init or a rekey changes: with any other it
-// is of no use and the next backup drops it. Only backup takes it; the
-// other commands read what the storage has.
-func unsavedName(newest dump, metaRaw []byte) string {
-	h := sha256.Sum256(metaRaw)
-	return fmt.Sprintf("unsaved-%d-%d-%x.sqlite", newest.n, newest.size, h[:8])
-}
-
-// loadUnsaved opens the database an earlier backup on this host kept for
-// lack of an upload, if it continues the newest dump of this storage.
-// nil, nil means there is none to continue from.
-func (s *session) loadUnsaved(dumps []dump) (*db.DB, error) {
-	var newest dump
-	if len(dumps) > 0 {
-		newest = dumps[len(dumps)-1]
-	}
-	want := filepath.Join(s.workDir, unsavedName(newest, s.metaRaw))
-	kept, err := filepath.Glob(filepath.Join(s.workDir, "unsaved-*.sqlite"))
-	if err != nil {
-		return nil, err
-	}
-	var d *db.DB
-	for _, p := range kept {
-		if p != want {
-			s.env.errorf("dropping %s: the database an earlier backup could not upload, made for another state of the storage\n", p)
-			os.Remove(p)
-			continue
-		}
-		work := filepath.Join(s.workDir, workDB)
-		if err := os.Rename(p, work); err != nil {
-			return nil, err
-		}
-		if d, err = db.Open(work); err != nil {
-			s.env.errorf("the database an earlier backup could not upload: %v; using the storage's instead\n", err)
-			os.Remove(work)
-			d = nil
-			continue
-		}
-		s.env.printf("Database from the local copy that an earlier backup could not upload\n")
-		dropCopies(s.workDir) // older than it
-	}
-	return d, nil
-}
-
-// keepDumps is how many db/<n> objects stay in the storage.
-const keepDumps = 3
-
-// pruneDumps deletes the dumps older than the keepDumps newest, n being
-// the newest.
-func (s *session) pruneDumps(ctx context.Context, dumps []dump, n int64) error {
-	for _, d := range dumps {
-		if d.n <= n-keepDumps {
-			if err := s.st.Delete(ctx, meta.DBName(d.n)); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 type countWriter struct {
