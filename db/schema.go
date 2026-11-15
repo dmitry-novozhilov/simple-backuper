@@ -98,10 +98,13 @@ CREATE TABLE journal_state(
 
 // journalled are the tables whose changes go into deltas, with their keys.
 // A change of a row of version_parts stands for all the rows of its
-// version.
-var journalled = []struct{ table, key string }{
-	{"backups", "n"}, {"files", "id"}, {"versions", "id"}, {"version_parts", "version_id"},
-	{"parts", "n"}, {"packs", "n"}, {"keys", "n"}, {"blobs", "name"},
+// version. An update of parts that writes group_seq alone is not
+// journalled: RecountGroupSeq writes it before a full dump, and would
+// otherwise put nearly every part into the journal each time.
+var journalled = []struct{ table, key, updateOf string }{
+	{"backups", "n", ""}, {"files", "id", ""}, {"versions", "id", ""}, {"version_parts", "version_id", ""},
+	{"parts", "n", "id, key, seq, wrapped, key_sealed, size, frames, pack, pack_offset, zbest"},
+	{"packs", "n", ""}, {"keys", "n", ""}, {"blobs", "name", ""},
 }
 
 // indexes are created when a database is opened: dumps leave them out.
@@ -203,24 +206,34 @@ func (d *DB) prepare() error {
 			return fmt.Errorf("%s: %w", ddl, err)
 		}
 	}
+	// Made anew on every opening: a copy may hold those of an older build.
 	for _, j := range journalled {
-		if _, err := d.sql.Exec(trigger(j.table, j.key)); err != nil {
+		if _, err := d.sql.Exec(trigger(j.table, j.key, j.updateOf)); err != nil {
 			return fmt.Errorf("journal of %s: %w", j.table, err)
 		}
 	}
 	return nil
 }
 
-// trigger is what notes the changes of a table in journal_changes.
-func trigger(table, key string) string {
+// trigger is what notes the changes of a table in journal_changes; an
+// update only of the columns updateOf, when given.
+func trigger(table, key, updateOf string) string {
 	note := func(row string) string {
 		return fmt.Sprintf("INSERT OR IGNORE INTO journal_changes(tbl, k) VALUES ('%s', %s.%s);", table, row, key)
 	}
-	return strings.Join([]string{
-		fmt.Sprintf("CREATE TRIGGER IF NOT EXISTS journal_%s_insert AFTER INSERT ON %s BEGIN %s END;", table, table, note("NEW")),
-		fmt.Sprintf("CREATE TRIGGER IF NOT EXISTS journal_%s_update AFTER UPDATE ON %s BEGIN %s %s END;", table, table, note("OLD"), note("NEW")),
-		fmt.Sprintf("CREATE TRIGGER IF NOT EXISTS journal_%s_delete AFTER DELETE ON %s BEGIN %s END;", table, table, note("OLD")),
-	}, "\n")
+	update := "UPDATE"
+	if updateOf != "" {
+		update = "UPDATE OF " + updateOf
+	}
+	var stmts []string
+	for _, what := range []string{"insert", "update", "delete"} {
+		stmts = append(stmts, fmt.Sprintf("DROP TRIGGER IF EXISTS journal_%s_%s;", table, what))
+	}
+	return strings.Join(append(stmts,
+		fmt.Sprintf("CREATE TRIGGER journal_%s_insert AFTER INSERT ON %s BEGIN %s END;", table, table, note("NEW")),
+		fmt.Sprintf("CREATE TRIGGER journal_%s_update AFTER %s ON %s BEGIN %s %s END;", table, update, table, note("OLD"), note("NEW")),
+		fmt.Sprintf("CREATE TRIGGER journal_%s_delete AFTER DELETE ON %s BEGIN %s END;", table, table, note("OLD")),
+	), "\n")
 }
 
 // fillPartIDs computes the ids a dump leaves out: each is a hash of the

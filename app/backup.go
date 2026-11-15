@@ -154,10 +154,11 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 		return b.abort(ctx, err)
 	}
 
-	prog.setPhase("uploading the database")
+	prog.setPhase("ordering the parts for replicas")
 	if err := d.RecountGroupSeq(b.n); err != nil {
 		return err
 	}
+	prog.setPhase("uploading the database")
 	if err := d.FinishBackup(b.n, time.Now().Format(meta.TimeFormat)); err != nil {
 		return err
 	}

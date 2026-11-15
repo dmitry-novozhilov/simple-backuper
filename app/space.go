@@ -39,6 +39,7 @@ func newSpace(b *backup, lastN int64, st *dbState) (*space, error) {
 		return sp, nil
 	}
 	// Most valuable first; deletion takes from the end.
+	b.prog.setPhase("ordering the versions for deletion under the space limit")
 	if sp.queue, err = b.d.VersionsByValue(lastN); err != nil {
 		return nil, err
 	}

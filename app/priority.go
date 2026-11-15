@@ -6,6 +6,10 @@ import (
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 )
 
+// refreshEvery is how many paths the phase of the refresh counts at a
+// time.
+const refreshEvery = 5000
+
 // refreshPriorities gives every file of the database the priority the
 // config gives its path now, as the walk would (spec, section 8). It runs
 // before the deletion queue is built: the walk alone updates only the
@@ -14,11 +18,16 @@ import (
 // and be deleted for space with the files of that priority instead of
 // first. It returns the number of files whose priority changed.
 func (b *backup) refreshPriorities() (int, error) {
-	b.prog.setPhase("updating priorities from the config")
+	b.prog.setPhase("updating priorities from the config: reading the paths")
 	files, err := b.d.AllFiles()
 	if err != nil {
 		return 0, err
 	}
+	done := 0
+	say := func() {
+		b.prog.setPhase(fmt.Sprintf("updating priorities from the config: %d of %d paths", done, len(files)))
+	}
+	say()
 	children := map[int64][]int{}
 	for i, f := range files {
 		children[f.ParentID] = append(children[f.ParentID], i)
@@ -38,10 +47,14 @@ func (b *backup) refreshPriorities() (int, error) {
 			if p := b.cfg.Priority(path); p != f.Priority {
 				changed[f.ID] = p
 			}
+			if done++; done%refreshEvery == 0 {
+				say()
+			}
 			walk(f.ID, path)
 		}
 	}
 	walk(0, "")
+	b.prog.setPhase(fmt.Sprintf("updating priorities from the config: writing %d changed", len(changed)))
 	if err := b.d.SetPriorities(changed); err != nil {
 		return 0, err
 	}

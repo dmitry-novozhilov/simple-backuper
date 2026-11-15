@@ -131,7 +131,8 @@ type scanView struct {
 type progress struct {
 	mu       sync.Mutex
 	v        view
-	phase    string // what happens outside the walk, "" during it
+	phase    string       // what happens outside the walk, "" during it
+	onPhase  func(string) // tests: hears every phase
 	stopping bool
 	events   []event
 	uploads  *uploadGauge // nil until the walk is about to start
@@ -152,6 +153,9 @@ func (p *progress) set(v view) {
 func (p *progress) setPhase(phase string) {
 	p.mu.Lock()
 	p.phase = phase
+	if p.onPhase != nil {
+		p.onPhase(phase)
+	}
 	p.mu.Unlock()
 }
 

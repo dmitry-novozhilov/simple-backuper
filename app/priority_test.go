@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,7 +56,17 @@ func TestRefreshPriorities(t *testing.T) {
 	}
 	bs.setLimit(used + 20<<10)
 	prog := newProgress()
+	var phases []string
+	prog.onPhase = func(p string) { phases = append(phases, p) }
 	out = bs.mustBackup(BackupOptions{prog: prog})
+	// The display says what goes on, with the paths counted.
+	for _, want := range []string{`^updating priorities from the config: reading the paths$`,
+		`^updating priorities from the config: 0 of \d+ paths$`, `^updating priorities from the config: writing 2 changed$`,
+		`^ordering the versions for deletion under the space limit$`, `^ordering the parts for replicas$`} {
+		if !slices.ContainsFunc(phases, regexp.MustCompile(want).MatchString) {
+			t.Errorf("no phase like %q among %q", want, phases)
+		}
+	}
 	if texts := said(prog, evDeleted); !anySaid(texts, `/old/x\.bin: version of backups 1-2 deleted for space, .* freed$`) {
 		t.Errorf("no event of the deletion for space among %q", texts)
 	}
