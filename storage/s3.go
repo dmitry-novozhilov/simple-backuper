@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -40,6 +41,7 @@ type S3 struct {
 	// client sends again. nil prints to stderr.
 	Retry  func(Retry)
 	warned sync.Once
+	sent   atomic.Int64 // bytes of request bodies, see Sent
 }
 
 // Retry is a failed attempt of a request that the client sends again. It
@@ -112,6 +114,10 @@ type retryWatch struct {
 var retryStatus = map[int]bool{408: true, 429: true, 499: true, 500: true, 502: true, 503: true, 504: true, 520: true}
 
 func (w *retryWatch) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Body != nil && req.Body != http.NoBody {
+		req = req.Clone(req.Context())
+		req.Body = countedBody{counted{req.Body, &w.s.sent}, req.Body}
+	}
 	resp, err := w.next.RoundTrip(req)
 	why := ""
 	switch {
@@ -142,6 +148,12 @@ func (w *retryWatch) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	return resp, err
 }
+
+// Sent is the bytes of request bodies the transport has taken so far:
+// the content of objects and of their parts, again for each attempt. They
+// are in the socket's buffers by then, so it runs ahead of the network by
+// at most their size.
+func (s *S3) Sent() int64 { return s.sent.Load() }
 
 // request says what req is about the way errors do, with s3:// names,
 // and which part of a multipart upload it sends.
@@ -243,12 +255,49 @@ func (s *S3) List(ctx context.Context, prefix string) ([]Object, error) {
 	var out []Object
 	for info := range s.c.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: s.prefix + prefix, Recursive: true}) {
 		if info.Err != nil {
-			return nil, fmt.Errorf("storage: list %s: %w", s.at(prefix), info.Err)
+			return nil, s.listError(prefix, info.Err)
 		}
 		out = append(out, Object{Name: strings.TrimPrefix(info.Key, s.prefix), Size: info.Size})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+func (s *S3) listError(prefix string, err error) error {
+	if minio.ToErrorResponse(err).Code == "NoSuchBucket" {
+		return fmt.Errorf("storage: list %s: %w: %w", s.at(prefix), ErrNoBucket, err)
+	}
+	return fmt.Errorf("storage: list %s: %w", s.at(prefix), err)
+}
+
+// ListDir lists with the delimiter "/". A common prefix comes as an entry
+// whose name ends with the delimiter; so does an object named prefix
+// itself, which is no directory.
+func (s *S3) ListDir(ctx context.Context, prefix string) ([]Object, []string, error) {
+	var objs []Object
+	var dirs []string
+	for info := range s.c.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: s.prefix + prefix}) {
+		if info.Err != nil {
+			return nil, nil, s.listError(prefix, info.Err)
+		}
+		name := strings.TrimPrefix(info.Key, s.prefix)
+		if name != prefix && strings.HasSuffix(name, "/") {
+			dirs = append(dirs, name)
+		} else {
+			objs = append(objs, Object{Name: name, Size: info.Size})
+		}
+	}
+	sort.Slice(objs, func(i, j int) bool { return objs[i].Name < objs[j].Name })
+	sort.Strings(dirs)
+	return objs, dirs, nil
+}
+
+// MakeBucket creates the bucket in the region of the config.
+func (s *S3) MakeBucket(ctx context.Context) error {
+	if err := s.c.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{}); err != nil {
+		return fmt.Errorf("storage: create bucket %s with key %s: %w", s.bucket, s.keyID, err)
+	}
+	return nil
 }
 
 // Split composes each half from a byte range of src on the server:

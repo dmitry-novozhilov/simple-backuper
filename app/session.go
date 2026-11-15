@@ -320,7 +320,7 @@ func (s *session) downloadDB(ctx context.Context, o dump, work string) (*db.DB, 
 		return nil, err
 	}
 	if err := crypt.VerifyDigest(s.signPub, [64]byte(h.Sum(nil)), sig); err != nil {
-		return nil, badSignature{fmt.Errorf("storage %s: %s was not signed by this host's key: %w", s.cfg.Storage, name, err)}
+		return nil, badSignature{fmt.Errorf("storage %s: %s was not signed by this host's key: %w; if a change of password was cut short, run rekey again", s.cfg.Storage, name, err)}
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, err

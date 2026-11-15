@@ -30,11 +30,14 @@ func sampleScreen() screen {
 	v.fit.add(1<<20, 110*time.Millisecond)
 	v.fit.add(101<<20, 10110*time.Millisecond)
 	v.filesDone = 100
+	v.upWaiting, v.upEarlier = 3, 2
 	v.walkStarted, v.fileStarted = now.Add(-139920*time.Millisecond), now.Add(-10*time.Second)
 	for i := 0; i < mapCells/4; i++ {
 		v.fileMap[i][mapUploaded] = 1
 	}
-	return screen{v: v, now: now, rate: 10 << 20, scan: scanView{items: 2400, bytes: 5e9, toRead: 1000 << 20, toReadFiles: 300, done: true},
+	return screen{v: v, now: now, rate: 10 << 20,
+		up: upScreen{known: true, max: 8, budget: 256 << 20, parts: 6, bytes: 150 << 20, counts: true}, upRate: 3 << 20, upBusy: 0.94,
+		scan:   scanView{items: 2400, bytes: 5e9, toRead: 1000 << 20, toReadFiles: 300, done: true},
 		events: []event{{now, evStored, "/home/me/docs/" + strings.Repeat("deep/", 30) + "a.txt", "stored in 1 parts: 1 new, 0 reused, 0 splits"}, {now, evError, "", "/home/me/secret: permission denied"}}}
 }
 
@@ -111,7 +114,9 @@ func TestRenderTUI(t *testing.T) {
 	for _, want := range []string{`backup 3 "nightly"`, "00:12:00", "50.0% · ETA 2m32s · 10.5 MB/s · 524.3 MB of 1.0 GB to read · 1200 of 2400 paths",
 		"524.3 MB read: 314.6 MB new · 209.7 MB already in the storage", "3.00×",
 		"1000 unchanged · 150 new versions", "60.0 GB of 100.0 GB", "freed 1.0 GB by deleting 2 versions",
-		"1 times, last 3m00s ago", "holiday.mkv", "104.9 MB of 419.4 MB", "Compression of new data by extension", ".txt", "5.00×", ".mkv",
+		"1 times, last 3m00s ago",
+		"6 of 8 sending, 157.3 MB · 3.1 MB/s · 94% full · 3 versions wait · 2 of earlier files",
+		"holiday.mkv", "104.9 MB of 419.4 MB", "Compression of new data by extension", ".txt", "5.00×", ".mkv",
 		"Recent", "permission denied", "deep/a.txt  stored in 1 parts", "q: stop and save the progress"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("screen lacks %q:\n%s", want, all)
@@ -397,6 +402,79 @@ func TestDisplayFullScreen(t *testing.T) {
 	}
 	if !strings.Contains(term.String(), "\x1b[H") || !strings.Contains(term.String(), "Stopping") || !strings.HasSuffix(term.String(), "<restored>") {
 		t.Errorf("screen output %q", term.String())
+	}
+}
+
+// The uploads line before the walk, and cut to a narrow screen.
+func TestUploadsLine(t *testing.T) {
+	s := sampleScreen()
+	if l := uploadsLine(screen{}, 60).render(80, noColor); l != "Uploads   none yet" {
+		t.Errorf("before the walk: %q", l)
+	}
+	l := uploadsLine(s, 40).render(80, noColor)
+	if !strings.HasPrefix(l, "Uploads   █6 of 8 sending, 157.3 MB") || !strings.Contains(l, "…") || utf8.RuneCountInString(l) != labelW+40 {
+		t.Errorf("narrow: %q", l)
+	}
+	// Parts of earlier files are among those sending, which the display
+	// reads later than the walk counted them.
+	s.up.parts = 1
+	if l := uploadsLine(s, 200).render(300, noColor); !strings.Contains(l, " · 1 of earlier files") {
+		t.Errorf("more parts of earlier files than sending: %q", l)
+	}
+	// The budget is named when it holds the next part back.
+	s.up.parts, s.up.bytes = 2, 250<<20
+	if l := uploadsLine(s, 100).render(200, noColor); !strings.Contains(l, "2 of 8 sending, 262.1 MB of 268.4 MB · ") {
+		t.Errorf("held back by the budget: %q", l)
+	}
+	// Without a rate the line goes without it; the bar is how full the
+	// uploads were.
+	s.upRate, s.upBusy = 0, 0.5
+	bar := uploadsLine(s, 40)
+	if l := bar.render(80, noColor); strings.Contains(l, "/s") {
+		t.Errorf("rate without a count: %q", l)
+	}
+	if l := bar.render(200, colors16); strings.Count(l, bgCodes[blue]) == 0 {
+		t.Errorf("no blue in the bar: %q", l)
+	}
+}
+
+// The uploads' rate and fullness are averages over the last half minute.
+func TestUploadRate(t *testing.T) {
+	d := &display{}
+	now := time.Now()
+	if r, b := d.uploadRate(screen{now: now}); r != 0 || b != 0 {
+		t.Errorf("before the walk: %v, %v", r, b)
+	}
+	s := screen{now: now, up: upScreen{known: true, max: 4, budget: 1000, counts: true}}
+	for i := 0; i <= 40; i++ {
+		s.now = now.Add(time.Duration(i) * time.Second)
+		s.up.sent = int64(i) * 500
+		s.up.parts = 4 // full by count for the first 20 s, then empty
+		if i > 20 {
+			s.up.parts = 0
+		}
+		d.uploadRate(s)
+	}
+	r, b := d.uploadRate(s)
+	if r < 499 || r > 501 {
+		t.Errorf("rate %v, want 500", r)
+	}
+	// Samples of 10..40 s: 11 full, 20 empty.
+	if b < 0.33 || b > 0.38 {
+		t.Errorf("fullness %v, want about 11/31", b)
+	}
+	// The budget fills before the count does.
+	if b := (upScreen{max: 8, budget: 100, parts: 1, bytes: 90}).busy(); b != 0.9 {
+		t.Errorf("busy by bytes %v, want 0.9", b)
+	}
+	if b := (upScreen{max: 8, budget: 100, parts: 1, bytes: 300}).busy(); b != 1 {
+		t.Errorf("busy over the budget %v, want 1", b)
+	}
+	// A storage that does not count gives no rate.
+	s.up.counts = false
+	s.now = s.now.Add(time.Second)
+	if r, _ := d.uploadRate(s); r != 0 {
+		t.Errorf("rate without a count %v", r)
 	}
 }
 

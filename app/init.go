@@ -10,11 +10,13 @@ import (
 	"github.com/dmitry-novozhilov/simple-backuper/config"
 	"github.com/dmitry-novozhilov/simple-backuper/crypt"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
+	"github.com/dmitry-novozhilov/simple-backuper/storage"
 )
 
 // Init creates a storage: asks for a password twice, generates the salt
 // and the host key, writes meta and adds the keys to the config. The
-// storage must be empty and the config must have no keys yet.
+// storage must be empty and the config must have no keys yet. A bucket
+// that does not exist is created.
 func Init(ctx context.Context, env *Env) error {
 	cfg, st, err := open(env)
 	if err != nil {
@@ -24,6 +26,13 @@ func Init(ctx context.Context, env *Env) error {
 		return fmt.Errorf("config %s already holds keys: remove enc_pub, sign_seed and hk to init another storage", cfg.Path)
 	}
 	objs, err := st.List(ctx, "")
+	if mk, ok := st.(storage.BucketMaker); ok && errors.Is(err, storage.ErrNoBucket) {
+		if err := mk.MakeBucket(ctx); err != nil {
+			return fmt.Errorf("%w; if the key may not create buckets, create this one on the server and let the key read and write it", err)
+		}
+		env.printf("Created the bucket of %s\n", cfg.Storage)
+		objs, err = nil, nil
+	}
 	if err != nil {
 		return err
 	}

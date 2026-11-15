@@ -128,7 +128,9 @@ func TestCheck(t *testing.T) {
 	if err := st.Put(ctx, meta.PartName(bPart), bytes.NewReader(data), int64(len(data))); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"parts/junk", "parts/00/junk", "foo", "db/x"} {
+	// Strays in the prefixes of parts, which the check lists at once, and
+	// outside them: at the top, under parts/ and in directories of either.
+	for _, name := range []string{"parts/junk", "parts/00/junk", "parts/0junk", "parts/zz/deep/x", "foo", "other/dir/x", "db/x"} {
 		if err := st.Put(ctx, name, strings.NewReader("x"), 1); err != nil {
 			t.Fatal(err)
 		}
@@ -138,10 +140,10 @@ func TestCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err = check(bs.cfg, false)
-	if err == nil || !strings.Contains(err.Error(), "7 problems found") {
+	if err == nil || !strings.Contains(err.Error(), "10 problems found") {
 		t.Errorf("check of a damaged storage: %v\n%s", err, out)
 	}
-	for _, want := range []string{"stray object: 4", "parts/junk", "parts/00/junk", "stale lock: 1", "part missing from the storage: 1", "incomplete version: 1", bs.data + "/a.bin in backups 1-1"} {
+	for _, want := range []string{"stray object: 7", "parts/junk", "parts/00/junk", "parts/0junk", "parts/zz/deep/x", "other/dir/x", "stale lock: 1", "part missing from the storage: 1", "incomplete version: 1", bs.data + "/a.bin in backups 1-1"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("check lacks %q:\n%s", want, out)
 		}
@@ -150,22 +152,22 @@ func TestCheck(t *testing.T) {
 		t.Errorf("a shallow check read the parts:\n%s", out)
 	}
 	out, err = check(bs.cfg, true)
-	if err == nil || !strings.Contains(err.Error(), "8 problems found") || !strings.Contains(out, "part with the wrong frames: 1") {
+	if err == nil || !strings.Contains(err.Error(), "11 problems found") || !strings.Contains(out, "part with the wrong frames: 1") {
 		t.Errorf("deep check: %v\n%s", err, out)
 	}
 	// Without keys the same, with files named by their ids.
 	out, err = check(bs.config("bare"), true)
-	if err == nil || !strings.Contains(err.Error(), "8 problems found") || !strings.Contains(out, "<file ") {
+	if err == nil || !strings.Contains(err.Error(), "11 problems found") || !strings.Contains(out, "<file ") {
 		t.Errorf("deep check without keys: %v\n%s", err, out)
 	}
 	// A backup repairs what it sees: the lost part and the junk in the
-	// prefixes of the parts, parts/00/ to parts/ff/. The foreign objects
+	// prefixes of the parts, parts/0 to parts/f. The foreign objects
 	// elsewhere, parts/junk among them, and the part damaged at the same
 	// size are only check's to find.
 	bs.mustBackup(BackupOptions{})
 	out, err = check(bs.cfg, true)
-	if err == nil || !strings.Contains(err.Error(), "4 problems found") || !strings.Contains(out, "stray object: 3") || !strings.Contains(out, "part with the wrong frames: 1") ||
-		!strings.Contains(out, "parts/junk") || strings.Contains(out, "parts/00/junk") {
+	if err == nil || !strings.Contains(err.Error(), "6 problems found") || !strings.Contains(out, "stray object: 5") || !strings.Contains(out, "part with the wrong frames: 1") ||
+		!strings.Contains(out, "parts/junk") || strings.Contains(out, "parts/00/junk") || strings.Contains(out, "parts/0junk") {
 		t.Errorf("check after a backup: %v\n%s", err, out)
 	}
 }

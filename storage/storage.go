@@ -14,6 +14,7 @@ import (
 	"io"
 	"path"
 	"strings"
+	"sync/atomic"
 )
 
 // Object is an entry of a listing.
@@ -41,6 +42,50 @@ type Backend interface {
 	// Split copies the first offset bytes of src to dstA and the rest to
 	// dstB without the data passing through the client. src stays.
 	Split(ctx context.Context, src string, offset int64, dstA, dstB string) error
+}
+
+// ErrNoBucket is the error of a listing of an S3 storage whose bucket does
+// not exist.
+var ErrNoBucket = errors.New("the bucket does not exist")
+
+// BucketMaker is a backend whose container may be missing: init creates
+// it.
+type BucketMaker interface {
+	MakeBucket(ctx context.Context) error
+}
+
+// DirLister is a backend that lists one level of names, as S3 does with
+// the delimiter "/": the objects right under prefix, which is "" or ends
+// with "/", and the directories there, each as its prefix with the "/".
+// A directory that holds nothing may come too, from a file system. A
+// check lists by it what is outside the prefixes of parts.
+type DirLister interface {
+	ListDir(ctx context.Context, prefix string) (objects []Object, dirs []string, err error)
+}
+
+// Counter is a backend that counts the bytes it has sent: the content of
+// objects put, again for each attempt. The progress display takes the
+// send rate from it.
+type Counter interface {
+	Sent() int64
+}
+
+// counted counts what is read through it into n.
+type counted struct {
+	io.Reader
+	n *atomic.Int64
+}
+
+func (c counted) Read(p []byte) (int, error) {
+	k, err := c.Reader.Read(p)
+	c.n.Add(int64(k))
+	return k, err
+}
+
+// countedBody is counted for a request body, which must stay a closer.
+type countedBody struct {
+	counted
+	io.Closer
 }
 
 // checkName rejects names that are not clean relative paths.

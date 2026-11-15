@@ -222,6 +222,18 @@ func HostKeyFrom(raw [32]byte) *HostKey {
 // Bytes returns the key itself, for the config and for sealing.
 func (h *HostKey) Bytes() [32]byte { return h.raw }
 
+// RekeySalt is the salt of the keys that replace those of salt old when
+// the password changes: random to anyone without the host key, but the
+// same each time, so that a change of password cut short derives the same
+// keys from the same new password when it runs again.
+func (h *HostKey) RekeySalt(old []byte) []byte {
+	salt, err := hkdf.Key(sha256.New, h.raw[:], old, "rekey-salt", SaltLen)
+	if err != nil {
+		panic(err) // only for bad lengths, which are constant here
+	}
+	return salt
+}
+
 // Gear returns the key of the chunker's Gear table.
 func (h *HostKey) Gear() [32]byte { return h.gear }
 

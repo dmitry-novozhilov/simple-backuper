@@ -10,12 +10,16 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 )
 
 // Local is a Backend over a directory: objects are files, "/" in a name is
 // a subdirectory. Writes go to a temporary file renamed into place, so a
 // listing never shows a half-written object.
-type Local struct{ dir string }
+type Local struct {
+	dir  string
+	sent atomic.Int64
+}
 
 const tmpPrefix = ".put-"
 
@@ -28,7 +32,7 @@ func OpenLocal(dir string) (*Local, error) {
 	if err := os.MkdirAll(abs, 0o755); err != nil {
 		return nil, fmt.Errorf("storage: open: %w", err)
 	}
-	return &Local{abs}, nil
+	return &Local{dir: abs}, nil
 }
 
 func (l *Local) path(name string) (string, error) {
@@ -44,7 +48,7 @@ func (l *Local) Put(ctx context.Context, name string, r io.Reader, size int64) e
 		return err
 	}
 	return writeTemp(p, func(f *os.File) error {
-		n, err := io.Copy(f, r)
+		n, err := io.Copy(f, counted{r, &l.sent})
 		if err != nil {
 			return fmt.Errorf("storage: put %s: %w", name, err)
 		}
@@ -54,6 +58,9 @@ func (l *Local) Put(ctx context.Context, name string, r io.Reader, size int64) e
 		return nil
 	})
 }
+
+// Sent is the bytes written by Put so far.
+func (l *Local) Sent() int64 { return l.sent.Load() }
 
 // writeTemp writes p through a temporary file in its directory that fill
 // fills, and renames it into place; on an error nothing is left behind.
@@ -152,6 +159,40 @@ func (l *Local) List(ctx context.Context, prefix string) ([]Object, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+// ListDir lists one directory of the storage.
+func (l *Local) ListDir(ctx context.Context, prefix string) ([]Object, []string, error) {
+	p := l.dir
+	if prefix != "" {
+		var err error
+		if p, err = l.path(strings.TrimSuffix(prefix, "/")); err != nil {
+			return nil, nil, err
+		}
+	}
+	entries, err := os.ReadDir(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("storage: list %s: %w", prefix, err)
+	}
+	var objs []Object
+	var dirs []string
+	for _, e := range entries {
+		switch {
+		case e.IsDir():
+			dirs = append(dirs, prefix+e.Name()+"/")
+		case strings.HasPrefix(e.Name(), tmpPrefix):
+		default:
+			info, err := e.Info()
+			if err != nil {
+				return nil, nil, fmt.Errorf("storage: list %s: %w", prefix, err)
+			}
+			objs = append(objs, Object{Name: prefix + e.Name(), Size: info.Size()})
+		}
+	}
+	return objs, dirs, nil
 }
 
 func (l *Local) Split(ctx context.Context, src string, offset int64, dstA, dstB string) error {

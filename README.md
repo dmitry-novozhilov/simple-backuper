@@ -9,7 +9,7 @@ This is the third generation of the tool, a rewrite in Go. The Perl version that
 - **Encryption before upload.** Every file is cut into frames, each frame is compressed with zstd and encrypted with AES-256-GCM under a random per-part key. The storage holds ciphertext, keyed hashes and encrypted names. Nothing in the storage reads the content.
 - **The password is the only key.** All the keys are derived from one password. The host that makes backups keeps a public key and a host key: it can write backups and see its own file names, but it cannot read what it uploaded. Restoring needs the password and nothing else, so a lost host is no loss.
 - **Deduplication across files and versions.** Frames are cut by content, so an insert in the middle of a file shifts nothing: unchanged frames are found by their hash and reused. A change inside a large file re-uploads only the changed frames. A part in the storage is split in place when a new version shares only a piece of it, without downloading or re-uploading anything.
-- **Versions by priority.** Every path has a priority from the config. When the storage is over its limit, the least valuable version goes first: the lowest priority, and among equal priorities the oldest and largest. Nothing of priority 50 is deleted while anything of priority 5 remains.
+- **Versions by priority.** Every path has a priority from the config. When the storage is over its limit, the least valuable version goes first: the lowest priority, and among equal priorities the oldest and largest. Nothing of priority 50 is deleted while anything of priority 5 remains. Priorities follow the current config: a path you exclude keeps the versions already stored, but they are the first to go when space runs out.
 - **The database lives in the storage.** The host downloads it for the duration of a run, verifies its signature and uploads it back. There is nothing to keep on the host except the config.
 - **Blind replication.** A replica of any size takes the most valuable whole groups of parts that fit, with no keys at all. It is a complete storage to restore from.
 
@@ -101,7 +101,7 @@ Every command takes `--config <path>`. Passwords are asked on the terminal witho
 ## First backup
 
 1. Write the config.
-2. `simple-backuper init` asks for a password twice. Choose a long one: the keys are derived from it, and anyone with the storage can try passwords offline at the cost of a second and a gigabyte of memory each. There is no recovery without it.
+2. `simple-backuper init` asks for a password twice. It creates the bucket if there is none and the key may do so. Choose a long one: the keys are derived from it, and anyone with the storage can try passwords offline at the cost of a second and a gigabyte of memory each. There is no recovery without it.
 3. `simple-backuper backup --name initial --verbose` shows every file as it goes. The first backup uploads everything and takes a while; the next ones upload what changed.
 
 ## Scheduled backups
@@ -114,7 +114,7 @@ A backup without `--name` is named by its start time. The command prints a summa
 
 ## Progress and interruptions
 
-On a terminal, `backup` keeps a status line on stderr: a bar of the share done with the bytes, speed, time left and the current file written over it. The time left is priced from the whole run, per file and per byte of the files read so far, so a directory of small files does not make it jump. `--tui` shows a full screen instead, its bars as wide as the screen with their figures written over them: the progress and the time left, new data against data already in the storage, the compression achieved overall and by file extension, the space used, a map of the file being read showing which of its bytes were found in the storage and where the new ones are on their way (compressing, waiting to upload, uploading, uploaded), and the latest events. A file is reported as stored once all its parts have been uploaded and its version is in the database. `q` on that screen stops the backup. Without a terminal, as under cron, there is neither.
+On a terminal, `backup` keeps a status line on stderr: a bar of the share done with the bytes, speed, time left and the current file written over it. The time left is priced from the whole run, per file and per byte of the files read so far, so a directory of small files does not make it jump. `--tui` shows a full screen instead, its bars as wide as the screen with their figures written over them: the progress and the time left, new data against data already in the storage, the compression achieved overall and by file extension, the space used, how full the uploads have been lately and how fast they go, which tells whether the network or the reading holds the backup back, a map of the file being read showing which of its bytes were found in the storage and where the new ones are on their way (compressing, waiting to upload, uploading, uploaded), and the latest events. A file is reported as stored once all its parts have been uploaded and its version is in the database. `q` on that screen stops the backup. Without a terminal, as under cron, there is neither.
 
 The time left counts the files expected to be read: those whose status changed since the previous backup started. A first backup expects to read everything.
 

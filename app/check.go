@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -37,7 +38,7 @@ func Check(ctx context.Context, env *Env, opts CheckOptions) error {
 	}
 	defer flock.Close()
 	c := &checker{session: s}
-	objs, err := s.st.List(ctx, "")
+	objs, err := listAll(ctx, s.st)
 	if err != nil {
 		return err
 	}
@@ -86,6 +87,82 @@ func Check(ctx context.Context, env *Env, opts CheckOptions) error {
 		return err
 	}
 	return c.verdict()
+}
+
+// listAll lists every object of the storage: the parts at once, by the
+// prefixes of the reconcile in backup, and the rest by directories, so
+// that a stray object is found wherever it is at the cost of a few more
+// listings. A storage that does not list by directories is listed whole
+// in one go.
+func listAll(ctx context.Context, st storage.Backend) ([]storage.Object, error) {
+	dl, ok := st.(storage.DirLister)
+	if !ok {
+		return st.List(ctx, "")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var parts []storage.Object
+	partsErr := make(chan error, 1)
+	go func() {
+		var err error
+		if parts, err = listParts(ctx, st, func(int) {}); err != nil {
+			cancel()
+		}
+		partsErr <- err
+	}()
+	rest, err := listOutsideParts(ctx, st, dl)
+	if err != nil {
+		cancel()
+	}
+	if perr := <-partsErr; err == nil || errors.Is(err, context.Canceled) && perr != nil {
+		err = perr
+	}
+	if err != nil {
+		return nil, err
+	}
+	all := append(rest, parts...)
+	slices.SortFunc(all, func(a, b storage.Object) int { return strings.Compare(a.Name, b.Name) })
+	return all, nil
+}
+
+// listOutsideParts lists what listParts does not: a level at a time down
+// to parts/, whose directories outside its prefixes are listed whole, as
+// are the other directories.
+func listOutsideParts(ctx context.Context, st storage.Backend, dl storage.DirLister) ([]storage.Object, error) {
+	var out []storage.Object
+	for _, level := range []string{"", meta.PartPrefix} {
+		objs, dirs, err := dl.ListDir(ctx, level)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range objs {
+			if !inPartPrefixes(o.Name) {
+				out = append(out, o)
+			}
+		}
+		for _, d := range dirs {
+			if d == meta.PartPrefix || inPartPrefixes(d) {
+				continue
+			}
+			objs, err := st.List(ctx, d)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, objs...)
+		}
+	}
+	return out, nil
+}
+
+// inPartPrefixes tells whether listParts lists a name: one under a
+// prefix of meta.PartListPrefixes.
+func inPartPrefixes(name string) bool {
+	for _, p := range meta.PartListPrefixes() {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
 }
 
 type checker struct {

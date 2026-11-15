@@ -321,3 +321,57 @@ func TestS3NoAnswer(t *testing.T) {
 		t.Errorf("told %+v, want %+v", told, want)
 	}
 }
+
+// A bucket that does not exist is told apart, and created; a server that
+// refuses gives its reason.
+func TestS3MakeBucket(t *testing.T) {
+	backend := s3mem.New()
+	fake := gofakes3.New(backend, gofakes3.WithLogger(gofakes3.DiscardLog())).Server()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.TrimSuffix(r.URL.Path, "/") == "/refused" {
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(http.StatusForbidden)
+			io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code><Message>Key is not allowed to create buckets</Message></Error>`)
+			return
+		}
+		fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(bucket string) *S3 {
+		s, err := OpenS3(S3Config{Endpoint: u.Host, Insecure: true, Region: "us-east-1", AccessKey: "GKtest", SecretKey: "secret", Bucket: bucket, Prefix: "host"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	ctx := context.Background()
+	s := open("fresh")
+	if _, err := s.List(ctx, ""); !errors.Is(err, ErrNoBucket) || !strings.Contains(err.Error(), "s3://fresh/host") {
+		t.Fatalf("list of a missing bucket: %v", err)
+	}
+	if _, _, err := s.ListDir(ctx, ""); !errors.Is(err, ErrNoBucket) {
+		t.Errorf("one level of a missing bucket: %v", err)
+	}
+	if err := s.MakeBucket(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := s.List(ctx, ""); err != nil || len(l) != 0 {
+		t.Fatalf("list of the new bucket: %v, %v", l, err)
+	}
+	if err := s.Put(ctx, "meta", strings.NewReader("m"), 1); err != nil {
+		t.Fatal(err)
+	}
+	err = open("refused").MakeBucket(ctx)
+	for _, want := range []string{"refused", "GKtest", "Key is not allowed to create buckets"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("refused creation: %v, want it to mention %q", err, want)
+		}
+	}
+	if strings.Contains(fmt.Sprint(err), "secret") {
+		t.Errorf("the secret key in an error: %v", err)
+	}
+}

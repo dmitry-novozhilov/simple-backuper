@@ -34,9 +34,10 @@ type display struct {
 	active      bool
 	errs        []string // full screen: error lines to print when it closes
 	lostErrs    int
-	samples     []sample // recent work, for the rate
-	presses     int      // of q or Ctrl-C on the full screen
-	restoreTerm func()   // full screen: puts the terminal back
+	samples     []sample   // recent work, for the rate
+	upSamples   []upSample // recent uploads, for their rate and how full they were
+	presses     int        // of q or Ctrl-C on the full screen
+	restoreTerm func()     // full screen: puts the terminal back
 
 	quit, done chan struct{}
 	stopOnce   sync.Once
@@ -53,6 +54,12 @@ const (
 type sample struct {
 	at   time.Time
 	done int64
+}
+
+type upSample struct {
+	at   time.Time
+	sent int64
+	busy float64
 }
 
 // maxErrLines bounds the errors kept for printing after the full screen.
@@ -187,6 +194,7 @@ func (d *display) drawLocked() {
 	}
 	s := d.prog.read(time.Now())
 	s.rate = d.rate(s)
+	s.upRate, s.upBusy = d.uploadRate(s)
 	w, h := d.size()
 	switch d.mode {
 	case statusLine:
@@ -224,6 +232,35 @@ func (d *display) rate(s screen) float64 {
 		return 0
 	}
 	return float64(done-first.done) / span
+}
+
+// uploadRate is the bytes sent per second and how full the uploads were,
+// on average, over the last half minute: full all along, the network or
+// the server holds the backup back; mostly empty, reading and compressing
+// do.
+func (d *display) uploadRate(s screen) (rate, busy float64) {
+	u := s.up
+	if !u.known {
+		d.upSamples = d.upSamples[:0]
+		return 0, 0
+	}
+	// Samples come with every frame and every line of output; a few a
+	// second are enough.
+	if n := len(d.upSamples); n == 0 || s.now.Sub(d.upSamples[n-1].at) >= 200*time.Millisecond {
+		d.upSamples = append(d.upSamples, upSample{s.now, u.sent, u.busy()})
+	}
+	for len(d.upSamples) > 2 && s.now.Sub(d.upSamples[0].at) > 30*time.Second {
+		d.upSamples = d.upSamples[1:]
+	}
+	for _, x := range d.upSamples {
+		busy += x.busy
+	}
+	busy /= float64(len(d.upSamples))
+	first := d.upSamples[0]
+	if span := s.now.Sub(first.at).Seconds(); u.counts && span >= 2 && u.sent >= first.sent {
+		rate = float64(u.sent-first.sent) / span
+	}
+	return rate, busy
 }
 
 // stop takes the display down: clears the status line, or leaves the full

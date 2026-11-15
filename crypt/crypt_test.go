@@ -203,3 +203,17 @@ func BenchmarkDeriveDefault(b *testing.B) {
 		}
 	}
 }
+
+// The salt of a change of password is the same each time for the same
+// host key and salt, and another for another of either.
+func TestRekeySalt(t *testing.T) {
+	h, other := NewHostKey(), NewHostKey()
+	a, b := bytes.Repeat([]byte{1}, SaltLen), bytes.Repeat([]byte{2}, SaltLen)
+	s := h.RekeySalt(a)
+	if len(s) != SaltLen || !bytes.Equal(s, h.RekeySalt(a)) {
+		t.Fatalf("salt %x of %d bytes, not the same again", s, len(s))
+	}
+	if bytes.Equal(s, h.RekeySalt(b)) || bytes.Equal(s, other.RekeySalt(a)) || bytes.Equal(s, a) {
+		t.Error("the salt does not depend on the old salt and the host key")
+	}
+}

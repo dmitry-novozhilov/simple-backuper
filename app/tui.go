@@ -22,6 +22,33 @@ type screen struct {
 	scan     scanView
 	now      time.Time
 	rate     float64 // work bytes per second lately, 0 if unknown
+	up       upScreen
+	upRate   float64 // bytes sent per second lately, 0 if unknown
+	upBusy   float64 // how full the uploads were lately, 0 to 1
+}
+
+// upScreen is the uploads as the display reads them: see uploadGauge.
+type upScreen struct {
+	known        bool // the walk is about to start or has
+	max          int
+	budget       int64
+	parts, bytes int64
+	counts       bool  // the storage counts what it sends
+	sent         int64 // what it has sent, if it counts
+}
+
+// busy is how full the uploads are: the parts in flight of the most, or
+// their bytes of the budget, whichever is nearer to holding the next
+// part back.
+func (u upScreen) busy() float64 {
+	if u.max <= 0 {
+		return 0
+	}
+	b := float64(u.parts) / float64(u.max)
+	if u.budget > 0 {
+		b = max(b, float64(u.bytes)/float64(u.budget))
+	}
+	return min(b, 1)
 }
 
 // work returns the bytes done and the total expected so far.
@@ -447,6 +474,36 @@ func renderStatus(s screen, w int) tline {
 	return progressBar(w, s.fraction(), green).draw(line)
 }
 
+// uploadsLine shows the parts going up over a bar of how full the uploads
+// were lately (spec, section 9.4): full all along means the network or
+// the server holds the backup back, and more uploads may help; mostly
+// empty means reading and compressing do.
+func uploadsLine(s screen, bw int) tline {
+	l := tline{label("Uploads")}
+	u, v := s.up, &s.v
+	if !u.known {
+		return append(l, seg{dim, "none yet"})
+	}
+	// The budget is named when it is what holds the next part back.
+	text := []string{fmt.Sprintf("%d of %d sending, %s", u.parts, u.max, fmtSize(u.bytes))}
+	if u.max > 0 && u.budget > 0 && float64(u.bytes)/float64(u.budget) > float64(u.parts)/float64(u.max) {
+		text[0] += " of " + fmtSize(u.budget)
+	}
+	if s.upRate > 0 {
+		text = append(text, fmtSize(int64(s.upRate))+"/s")
+	}
+	text = append(text, fmt.Sprintf("%.0f%% full", s.upBusy*100))
+	if v.upWaiting > 0 {
+		text = append(text, fmt.Sprintf("%d versions wait", v.upWaiting))
+	}
+	// The walk counts these when it publishes, the parts sending are read
+	// live: a part may have landed in between.
+	if earlier := min(int64(v.upEarlier), u.parts); earlier > 0 {
+		text = append(text, fmt.Sprintf("%d of earlier files", earlier))
+	}
+	return append(l, progressBar(bw, s.upBusy, blue).draw(strings.Join(text, " · "))...)
+}
+
 // renderTUI is the full screen, w cells wide and h lines high.
 func renderTUI(s screen, w, h int) []tline {
 	v := &s.v
@@ -537,6 +594,7 @@ func renderTUI(s screen, w, h int) []tline {
 		l.add(dim, " · next in about %s", fmtDur(max(0, v.nextCheckpoint.Sub(s.now))))
 	}
 	add(l)
+	add(uploadsLine(s, bw))
 	add(nil)
 
 	// The file being read

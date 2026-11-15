@@ -5,9 +5,11 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/dmitry-novozhilov/simple-backuper/db"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
+	"github.com/dmitry-novozhilov/simple-backuper/storage"
 )
 
 // Uploads in the background (spec, section 9.4). A new part goes to the
@@ -27,6 +29,7 @@ var uploadBytes int64 = 256 << 20
 type uploads struct {
 	b       *backup
 	max     int // parts in flight at most
+	gauge   *uploadGauge
 	bytes   int64
 	flying  map[[32]byte]*flight
 	done    chan *flight // with room for every flight: an upload never blocks on it
@@ -40,7 +43,18 @@ type uploads struct {
 type flight struct {
 	part db.Part
 	buf  *bytes.Buffer
-	err  error // of Put, read after the flight comes back on done
+	err  error       // of Put, read after the flight comes back on done
+	back atomic.Bool // Put has returned; the walk may not have heard yet
+}
+
+// uploadGauge is what the display reads of the uploads while they run:
+// the parts in flight count until the walk hears they landed, which may
+// be long after, and the display shows what is really being sent.
+type uploadGauge struct {
+	max          int
+	budget       int64
+	parts, bytes atomic.Int64 // Puts running and the bytes of their parts
+	sent         func() int64 // bytes the storage has sent, nil if it does not count
 }
 
 // waitingVersion is a version whose parts have not all landed.
@@ -51,7 +65,11 @@ type waitingVersion struct {
 }
 
 func newUploads(b *backup, max int) *uploads {
-	return &uploads{b: b, max: max, flying: map[[32]byte]*flight{}, done: make(chan *flight, max),
+	g := &uploadGauge{max: max, budget: uploadBytes}
+	if c, ok := b.st.(storage.Counter); ok {
+		g.sent = c.Sent
+	}
+	return &uploads{b: b, max: max, gauge: g, flying: map[[32]byte]*flight{}, done: make(chan *flight, max),
 		failed: map[[32]byte]bool{}, held: map[[32]byte]int{}}
 }
 
@@ -78,12 +96,29 @@ func (u *uploads) start(ctx context.Context, p db.Part, buf *bytes.Buffer) error
 	f := &flight{part: p, buf: buf}
 	u.flying[p.ID] = f
 	u.bytes += p.Size
-	st := u.b.st
+	st, g := u.b.st, u.gauge
+	g.parts.Add(1)
+	g.bytes.Add(p.Size)
 	go func() {
 		f.err = st.Put(ctx, meta.PartName(p.ID), bytes.NewReader(buf.Bytes()), p.Size)
+		g.parts.Add(-1)
+		g.bytes.Add(-p.Size)
+		f.back.Store(true)
 		u.done <- f
 	}()
 	return nil
+}
+
+// show tells the display how many versions wait for their parts, and how
+// many of the parts going up are of files before the one on the map.
+func (u *uploads) show(v *view) {
+	b := u.b
+	v.upWaiting, v.upEarlier = len(u.waiting), 0
+	for id, f := range u.flying {
+		if sp, ok := b.inMap[id]; !f.back.Load() && (!ok || b.live.file == "" || sp.file != b.fileSeq) {
+			v.upEarlier++
+		}
+	}
 }
 
 // inFlight tells whether a part is going up.
@@ -221,6 +256,7 @@ func (u *uploads) drain() error {
 			return err
 		}
 	}
+	u.b.publish(true) // no version waits any more
 	return nil
 }
 
@@ -233,5 +269,6 @@ func (u *uploads) settle() error {
 			return err
 		}
 	}
+	u.b.publish(true)
 	return nil
 }

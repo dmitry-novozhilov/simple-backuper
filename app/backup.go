@@ -27,6 +27,7 @@ type BackupOptions struct {
 
 	checkpointEvery time.Duration      // tests: the least time between checkpoints, < 0 for always
 	hook            func(event string) // tests: called after each path ("file") and new part ("part")
+	prog            *progress          // tests: what the display would read
 }
 
 // Backup runs one backup (spec, section 9): takes the locks, loads the
@@ -36,7 +37,10 @@ type BackupOptions struct {
 func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	prog := newProgress()
+	prog := opts.prog
+	if prog == nil {
+		prog = newProgress()
+	}
 	// The display counts the time from here and names the storage once
 	// the config is read; begin adds the backup.
 	start := view{started: time.Now()}
@@ -89,6 +93,7 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 	b := &backup{session: s, d: d, dict: dict{}, owners: newOwners(s.hk), visited: map[string]bool{},
 		verbose: opts.Verbose, tui: opts.TUI, hook: opts.hook, prog: prog, live: start, checkpointBase: opts.checkpointEvery}
 	b.up = newUploads(b, s.cfg.Uploads)
+	prog.setUploads(b.up.gauge)
 	if len(dumps) > 0 {
 		b.saved = dumps[len(dumps)-1]
 	}
@@ -100,6 +105,9 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 		return err
 	}
 	if err := b.reconcile(ctx); err != nil {
+		return err
+	}
+	if b.stats.reprioritized, err = b.refreshPriorities(); err != nil {
 		return err
 	}
 	lastN, err := d.LastN()
@@ -217,6 +225,7 @@ type stats struct {
 	dropped                int // parts no version needed at the end
 	droppedBytes           int64
 	checkpoints            int
+	reprioritized          int // files whose priority the config changed
 }
 
 // Step 1: reconcile the database with the storage
@@ -605,6 +614,9 @@ func (b *backup) report(dumpSize int64) {
 	}
 	if s.stray > 0 || s.lost > 0 {
 		b.env.printf("Reconciled with the storage: %d stray objects deleted, %d versions lost their parts\n", s.stray, s.lost)
+	}
+	if s.reprioritized > 0 {
+		b.env.printf("Priorities from the config changed for %d paths\n", s.reprioritized)
 	}
 	if s.dropped > 0 {
 		b.env.printf("Dropped %d parts no version needs, %s\n", s.dropped, fmtSize(s.droppedBytes))

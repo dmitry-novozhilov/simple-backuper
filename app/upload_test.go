@@ -54,6 +54,14 @@ func (s *slowStorage) Put(ctx context.Context, name string, r io.Reader, size in
 	return s.Backend.Put(ctx, name, r, size)
 }
 
+// Sent passes the count of the storage through, for the display.
+func (s *slowStorage) Sent() int64 {
+	if c, ok := s.Backend.(storage.Counter); ok {
+		return c.Sent()
+	}
+	return 0
+}
+
 func (bs *bsite) backupThrough(st *slowStorage, opts BackupOptions) (string, error) {
 	bs.out.Reset()
 	bs.errs.Reset()
@@ -295,5 +303,63 @@ func TestUploadsHeldParts(t *testing.T) {
 	}
 	if got := bs.readBack(d, tree["b.bin"].versions[0]); !bytes.Equal(got, b) {
 		t.Error("b.bin reads back wrong")
+	}
+}
+
+// The display sees a part going up while its Put runs, and the bytes the
+// storage has sent.
+func TestUploadsGauge(t *testing.T) {
+	bs := newBackupSite(t)
+	bs.setUploads(2)
+	bs.write("a.bin", randomBytes(20, 100<<10))
+	started, release := make(chan struct{}), make(chan struct{})
+	st := &slowStorage{before: func(n int) error {
+		if n == 1 {
+			close(started)
+			<-release
+		}
+		return nil
+	}}
+	prog := newProgress()
+	done := make(chan error, 1)
+	go func() {
+		_, err := bs.backupThrough(st, BackupOptions{prog: prog})
+		done <- err
+	}()
+	<-started
+	if u := prog.read(time.Now()).up; !u.known || u.max != 2 || u.budget != uploadBytes || u.parts != 1 || u.bytes < 100<<10 || !u.counts {
+		t.Errorf("while a part goes up: %+v", u)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("backup: %v\n%s", err, bs.errs.String())
+	}
+	s := prog.read(time.Now())
+	if u := s.up; u.parts != 0 || u.bytes != 0 || u.sent < 100<<10 {
+		t.Errorf("after the backup: %+v", u)
+	}
+	if s.v.upWaiting != 0 || s.v.upEarlier != 0 {
+		t.Errorf("after the backup: %d versions waiting, %d parts of earlier files", s.v.upWaiting, s.v.upEarlier)
+	}
+}
+
+// show counts the versions waiting, and the parts going up that the map
+// of the file being read does not show.
+func TestUploadsShow(t *testing.T) {
+	b := &backup{fileSeq: 3, inMap: map[[32]byte]mapSpan{{1}: {3, 0, 10}, {2}: {2, 0, 10}, {3}: {3, 10, 20}}}
+	b.live.file = "/data/x"
+	u := &uploads{b: b, flying: map[[32]byte]*flight{{1}: {}, {2}: {}, {3}: {}, {4}: {}}, waiting: make([]waitingVersion, 2)}
+	u.flying[[32]byte{3}].back.Store(true)
+	var v view
+	u.show(&v)
+	// 2 is of an earlier file, 4 of none on the map; 1 is on the map,
+	// and 3 has landed though the walk has not heard yet.
+	if v.upWaiting != 2 || v.upEarlier != 2 {
+		t.Errorf("waiting %d, earlier %d; want 2, 2", v.upWaiting, v.upEarlier)
+	}
+	// Between files no map is shown.
+	b.live.file = ""
+	if u.show(&v); v.upEarlier != 3 {
+		t.Errorf("between files: earlier %d, want 3", v.upEarlier)
 	}
 }

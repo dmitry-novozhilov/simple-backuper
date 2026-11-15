@@ -63,6 +63,8 @@ type view struct {
 	lastCheckpoint        time.Time
 	nextCheckpoint        time.Time
 	checkpointSize        int64
+	upWaiting             int // versions waiting for their parts to land
+	upEarlier             int // parts going up of files before the one on the map
 }
 
 // mapState is where a byte of the file being read is on its way. A new
@@ -127,6 +129,7 @@ type progress struct {
 	phase    string // what happens outside the walk, "" during it
 	stopping bool
 	events   []event
+	uploads  *uploadGauge // nil until the walk is about to start
 
 	scanItems, scanBytes, scanToRead atomic.Int64
 	scanToReadFiles                  atomic.Int64
@@ -144,6 +147,12 @@ func (p *progress) set(v view) {
 func (p *progress) setPhase(phase string) {
 	p.mu.Lock()
 	p.phase = phase
+	p.mu.Unlock()
+}
+
+func (p *progress) setUploads(g *uploadGauge) {
+	p.mu.Lock()
+	p.uploads = g
 	p.mu.Unlock()
 }
 
@@ -169,6 +178,12 @@ func (p *progress) read(now time.Time) screen {
 	s := screen{v: p.v, phase: p.phase, stopping: p.stopping, events: slices.Clone(p.events), now: now}
 	s.v.exts = maps.Clone(p.v.exts)
 	s.scan = scanView{p.scanItems.Load(), p.scanBytes.Load(), p.scanToRead.Load(), p.scanToReadFiles.Load(), p.scanDone.Load()}
+	if g := p.uploads; g != nil {
+		s.up = upScreen{known: true, max: g.max, budget: g.budget, parts: g.parts.Load(), bytes: g.bytes.Load(), counts: g.sent != nil}
+		if g.sent != nil {
+			s.up.sent = g.sent()
+		}
+	}
 	return s
 }
 
@@ -185,6 +200,9 @@ func (b *backup) publish(force bool) {
 	if b.space != nil {
 		v.spaceUsed, v.spaceLimit = b.space.used, b.space.limit
 		v.deletedVersions, v.deletedBytes = b.space.versions, b.space.bytes
+	}
+	if b.up != nil {
+		b.up.show(&v)
 	}
 	v.exts = maps.Clone(b.live.exts)
 	b.prog.set(v)

@@ -48,12 +48,21 @@ func testBackend(t *testing.T, b Backend) {
 		t.Fatalf("fresh storage lists %v", l)
 	}
 
+	counter, ok := b.(Counter)
+	if !ok {
+		t.Fatalf("%T does not count what it sends", b)
+	}
+	sentBefore := counter.Sent()
 	small := []byte("meta contents")
 	big := random(partSize+123456, 1)
 	must(b.Put(ctx, "meta", bytes.NewReader(small), int64(len(small))))
 	must(b.Put(ctx, "parts/big", bytes.NewReader(big), -1))
 	must(b.Put(ctx, "parts/aaa", bytes.NewReader(big[:1000]), 1000))
 	must(b.Put(ctx, "db/1", bytes.NewReader(small), int64(len(small))))
+	// S3 sends the list of parts of a multipart upload as well.
+	if sent, want := counter.Sent()-sentBefore, int64(2*len(small)+len(big)+1000); sent < want || sent > want+4096 {
+		t.Errorf("sent %d bytes, want %d and at most a few KB more", sent, want)
+	}
 
 	if got := read("meta", 0, -1); !bytes.Equal(got, small) {
 		t.Errorf("meta reads back as %q", got)
@@ -143,6 +152,36 @@ func testBackend(t *testing.T, b Backend) {
 	}
 	if got := len(list("part")); got != 10 {
 		t.Errorf("list part: %d objects", got)
+	}
+	dl, ok := b.(DirLister)
+	if !ok {
+		t.Fatalf("%T does not list by directories", b)
+	}
+	level := func(prefix string) string {
+		t.Helper()
+		objs, dirs, err := dl.ListDir(ctx, prefix)
+		must(err)
+		var s []string
+		for _, o := range objs {
+			s = append(s, fmt.Sprintf("%s:%d", o.Name, o.Size))
+		}
+		s = append(s, "|")
+		for _, d := range dirs {
+			if len(list(d)) > 0 { // a file system keeps the empty ones
+				s = append(s, d)
+			}
+		}
+		return strings.Join(s, " ")
+	}
+	for prefix, want := range map[string]string{
+		"":          "meta:3 | db/ parts/",
+		"parts/":    fmt.Sprintf("parts/0z:1 parts/a:%d parts/aaa:1000 parts/aaa1:400 parts/aaa2:600 parts/b:%d parts/big:%d | parts/0a/ parts/0b/ parts/1a/", off, int64(len(big))-off, len(big)),
+		"parts/0a/": "parts/0a/x:1 |",
+		"nothing/":  "|",
+	} {
+		if got := level(prefix); got != want {
+			t.Errorf("list one level of %q: %q, want %q", prefix, got, want)
+		}
 	}
 	for _, name := range []string{"parts/0a/x", "parts/0b/y", "parts/1a/z", "parts/0z"} {
 		must(b.Delete(ctx, name))

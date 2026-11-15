@@ -18,9 +18,13 @@ import (
 // must connect again afterwards: its keys no longer sign or seal for
 // this storage, which its next command tells it.
 //
-// The order is the dump first, then meta, so that a run cut in between
-// is finished by running rekey again: the dump then verifies with the
-// new key and only meta is left to write.
+// The order is the dump first, then meta, then the cleanup, so that a run
+// cut short is finished by running rekey again with the same passwords:
+// meta still takes the current one, the new keys come out the same (see
+// crypt.HostKey.RekeySalt), and a dump already signed by them is only
+// left to be named in meta. Until meta is written the older dumps stay,
+// under the current password, and the database is not kept on this host:
+// another command would take it for that of the current keys.
 func Rekey(ctx context.Context, env *Env) error {
 	s, err := newSession(ctx, env)
 	if err != nil {
@@ -48,6 +52,7 @@ func Rekey(ctx context.Context, env *Env) error {
 		newKDF = env.KDF
 	}
 	kdf := newKDF()
+	kdf.Salt = s.hk.RekeySalt(s.meta.KDF.Salt)
 	secrets, err := env.derive(password, kdf)
 	if err != nil {
 		return err
@@ -68,16 +73,25 @@ func Rekey(ctx context.Context, env *Env) error {
 	if err != nil {
 		return err
 	}
+	var latest dump
 	if len(dumps) > 0 {
-		latest := dumps[len(dumps)-1]
+		latest = dumps[len(dumps)-1]
+		// From the storage, whose signature tells whether a rekey cut
+		// short has sealed it already, not from a local copy.
+		dropCopies(s.workDir)
 		d, err := s.loadDB(ctx, dumps)
 		var bad badSignature
 		resumed := errors.As(err, &bad)
 		if resumed {
-			// Already signed by the new key: a run cut before meta.
+			current := s.signPub
 			s.signPub = signer.Public()
-			if d, err = s.loadDB(ctx, dumps); err == nil {
+			d, err = s.loadDB(ctx, dumps)
+			switch {
+			case err == nil:
 				env.printf("The database is already sealed to the new password, finishing\n")
+			case errors.As(err, &bad):
+				s.signPub = current
+				return cutByOther(s.cfg.Storage, dumps)
 			}
 		}
 		if err != nil {
@@ -101,15 +115,8 @@ func Rekey(ctx context.Context, env *Env) error {
 				return err
 			}
 		}
-		d.Close()
-		if err := s.keepCopy(latest); err != nil {
-			env.errorf("keep a local copy of the database: %v\n", err)
-		}
-		// The older dumps are signed by the old key: useless now.
-		for _, o := range dumps[:len(dumps)-1] {
-			if err := s.st.Delete(ctx, meta.DBName(o.n)); err != nil {
-				return err
-			}
+		if err := d.Close(); err != nil {
+			return err
 		}
 	}
 	hk := s.hk.Bytes()
@@ -120,7 +127,18 @@ func Rekey(ctx context.Context, env *Env) error {
 		return err
 	}
 	if err := s.st.Put(ctx, meta.MetaName, bytes.NewReader(data), int64(len(data))); err != nil {
-		return err
+		return fmt.Errorf("%w; run rekey again with the same passwords to finish", err)
+	}
+	if len(dumps) > 0 {
+		// The older dumps are signed by the old key: useless now.
+		for _, o := range dumps[:len(dumps)-1] {
+			if err := s.st.Delete(ctx, meta.DBName(o.n)); err != nil {
+				env.errorf("delete %s, which the old keys signed: %v\n", meta.DBName(o.n), err)
+			}
+		}
+		if err := s.keepCopy(latest); err != nil {
+			env.errorf("keep a local copy of the database: %v\n", err)
+		}
 	}
 	if err := config.WriteKeys(s.cfg.Path, secrets.EncPub, secrets.SignSeed, hk); err != nil {
 		return fmt.Errorf("%w; the storage is rekeyed, connect writes the keys again", err)
@@ -128,4 +146,16 @@ func Rekey(ctx context.Context, env *Env) error {
 	env.printf("Storage %s is sealed to the new password, the keys are in %s.\n", s.cfg.Storage, s.cfg.Path)
 	env.printf("Every other host of this storage must remove enc_pub, sign_seed and hk from its config and run connect with the new password.\n")
 	return nil
+}
+
+// cutByOther is the refusal when the newest dump is signed neither by the
+// current keys nor by those of the new password given: a rekey cut short
+// sealed it to another new password.
+func cutByOther(storage string, dumps []dump) error {
+	latest := meta.DBName(dumps[len(dumps)-1].n)
+	msg := fmt.Sprintf("storage %s: %s is signed neither by the current keys nor by those of this new password: a rekey cut short has sealed it to another new password; run rekey again with that one", storage, latest)
+	if len(dumps) > 1 {
+		msg += fmt.Sprintf(". If it is lost, delete %s from the storage: backups go on from %s under the current password, and the next backup stores again what has changed since", latest, meta.DBName(dumps[len(dumps)-2].n))
+	}
+	return errors.New(msg)
 }

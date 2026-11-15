@@ -296,6 +296,49 @@ func (d *DB) SetPriority(id int64, priority int) error {
 	return checkOne(res, err, fmt.Sprintf("db: set priority of file %d", id))
 }
 
+// AllFiles returns every file of the database, in no particular order.
+func (d *DB) AllFiles() ([]File, error) {
+	rows, err := d.sql.Query("SELECT " + fileCols + " FROM files")
+	if err != nil {
+		return nil, fmt.Errorf("db: all files: %w", err)
+	}
+	defer rows.Close()
+	var fs []File
+	for rows.Next() {
+		f, err := scanFile(rows)
+		if err != nil {
+			return nil, fmt.Errorf("db: all files: %w", err)
+		}
+		fs = append(fs, f)
+	}
+	return fs, rows.Err()
+}
+
+// SetPriorities updates the priorities of many files at once: file id to
+// its new priority.
+func (d *DB) SetPriorities(priorities map[int64]int) error {
+	if len(priorities) == 0 {
+		return nil
+	}
+	tx, err := d.sql.Begin()
+	if err != nil {
+		return fmt.Errorf("db: set priorities: %w", err)
+	}
+	defer tx.Rollback()
+	st, err := tx.Prepare("UPDATE files SET priority = ? WHERE id = ?")
+	if err != nil {
+		return fmt.Errorf("db: set priorities: %w", err)
+	}
+	defer st.Close()
+	for id, p := range priorities {
+		res, err := st.Exec(p, id)
+		if err := checkOne(res, err, fmt.Sprintf("db: set priority of file %d", id)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // Children lists the files directly under a parent, 0 for the top level.
 func (d *DB) Children(parentID int64) ([]File, error) {
 	rows, err := d.sql.Query("SELECT "+fileCols+" FROM files WHERE parent_id = ? ORDER BY id", parentID)
