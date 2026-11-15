@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"sync"
+	"sync/atomic"
 
 	"github.com/dmitry-novozhilov/simple-backuper/db"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
@@ -42,14 +45,45 @@ func readPart(ctx context.Context, st storage.Backend, p *db.Part) (io.ReadClose
 // (spec, section 13.4).
 func (b *backup) later(name string) { b.trash = append(b.trash, name) }
 
-// emptyTrash deletes what waited for a save. An object that stays is a
-// stray for the next backup to delete.
+// emptyTrash deletes what waited for a save, listWorkers at a time, and
+// says so on the display. An object that stays is a stray for the next
+// backup to delete.
 func (b *backup) emptyTrash(ctx context.Context) {
-	for _, name := range b.trash {
-		if err := b.st.Delete(ctx, name); err != nil {
-			b.env.errorf("delete %s, which moved: %v\n", name, err)
-		}
+	if len(b.trash) == 0 {
+		return
 	}
+	defer b.prog.setPhase(b.prog.getPhase())
+	names := make(chan string)
+	var done atomic.Int64
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var failed []string
+	for range listWorkers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for name := range names {
+				if err := b.st.Delete(ctx, name); err != nil {
+					mu.Lock()
+					failed = append(failed, fmt.Sprintf("delete %s, which moved: %v", name, err))
+					mu.Unlock()
+				}
+				if n := done.Add(1); n%100 == 0 || int(n) == len(b.trash) {
+					b.prog.setPhase(fmt.Sprintf("deleting objects whose parts moved elsewhere: %d of %d", n, len(b.trash)))
+				}
+			}
+		}()
+	}
+	b.prog.setPhase(fmt.Sprintf("deleting objects whose parts moved elsewhere: 0 of %d", len(b.trash)))
+	for _, name := range b.trash {
+		names <- name
+	}
+	close(names)
+	wg.Wait()
+	for _, f := range failed {
+		b.env.errorf("%s\n", f)
+	}
+	b.say(evUpkeep, "", "deleted %d objects whose parts moved elsewhere, now that the database is saved", len(b.trash)-len(failed))
 	b.trash = b.trash[:0]
 }
 

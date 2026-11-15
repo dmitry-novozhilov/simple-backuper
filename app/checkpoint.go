@@ -81,8 +81,8 @@ func (b *backup) maybeCheckpoint(ctx context.Context) error {
 // them at its end if nothing lists them.
 func (b *backup) checkpoint(ctx context.Context) error {
 	start := time.Now()
+	defer b.prog.setPhase(b.prog.getPhase()) // the walk's, or the upkeep's
 	b.prog.setPhase("saving the database")
-	defer b.prog.setPhase("")
 	if err := b.up.drain(); err != nil {
 		return err
 	}
@@ -215,10 +215,15 @@ func (b *backup) dropUnreferenced(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var bytes int64
 	for _, p := range freed {
 		b.space.used -= p.Size
 		b.stats.dropped++
 		b.stats.droppedBytes += p.Size
+		bytes += p.Size
+	}
+	if len(freed) > 0 {
+		b.say(evDeleted, "", "%d parts that no version lists, %s: of files that failed or an interrupted run stored", len(freed), fmtSize(bytes))
 	}
 	return b.free(ctx, freed)
 }

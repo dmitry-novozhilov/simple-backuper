@@ -50,7 +50,6 @@ type upkeep struct {
 
 func (b *backup) maintain(ctx context.Context) error {
 	b.deadline = time.Now().Add(upkeepBudget(time.Since(b.live.started)))
-	b.paths = map[int64]string{0: ""}
 	b.rd = b.chunker.NewReader(nil)
 	stages := []struct {
 		phase string
@@ -69,6 +68,7 @@ func (b *backup) maintain(ctx context.Context) error {
 		}
 		if !done {
 			b.upkeep.stopped = st.phase
+			b.say(evUpkeep, "", "time is up (until %s) while %s; the next backup goes on", b.deadline.Format("15:04:05"), st.phase)
 			break
 		}
 	}
@@ -91,6 +91,9 @@ func (b *backup) dropExcluded(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if len(ids) > 0 {
+		b.say(evUpkeep, "", "%d paths left out of the config for over a week: deleting their versions", len(ids))
+	}
 	for _, id := range ids {
 		if ok, err := b.more(ctx); !ok || err != nil {
 			return false, err
@@ -99,11 +102,16 @@ func (b *backup) dropExcluded(ctx context.Context) (bool, error) {
 		if err != nil {
 			return false, err
 		}
+		path := b.pathOrID(id)
+		var freed int64
 		for _, v := range vs {
-			if _, err := b.dropVersion(ctx, v.ID); err != nil {
+			n, err := b.dropVersion(ctx, v.ID)
+			if err != nil {
 				return false, err
 			}
+			freed += n
 		}
+		b.say(evDeleted, path, "%d versions deleted, %s freed: left out of the config for over a week", len(vs), fmtSize(freed))
 		b.upkeep.excludedFiles++
 		b.upkeep.excludedVersions += len(vs)
 		if err := b.maybeCheckpoint(ctx); err != nil {
@@ -119,6 +127,9 @@ func (b *backup) compactPacks(ctx context.Context) (bool, error) {
 	packs, err := b.d.GarbagePacks(packGarbage)
 	if err != nil {
 		return false, err
+	}
+	if len(packs) > 0 {
+		b.say(evUpkeep, "", "%d packs a quarter empty or more: compacting", len(packs))
 	}
 	for _, k := range packs {
 		if ok, err := b.more(ctx); !ok || err != nil {
@@ -161,6 +172,7 @@ func (b *backup) compact(ctx context.Context, k db.Pack) error {
 	b.later(meta.PackName(k.ID))
 	b.upkeep.compacted++
 	b.upkeep.compactedBytes += k.Size - nk.Size
+	b.say(evUpkeep, "", "pack %x compacted into %x: %d parts kept, %s freed", k.ID[:6], nk.ID[:6], len(parts), fmtSize(k.Size-nk.Size))
 	return nil
 }
 
@@ -189,6 +201,9 @@ func (b *backup) packSmall(ctx context.Context) (bool, error) {
 	parts, err := b.d.SmallParts(packThreshold)
 	if err != nil {
 		return false, err
+	}
+	if len(parts) > 0 {
+		b.say(evUpkeep, "", "%d small parts are objects of their own: packing them", len(parts))
 	}
 	pw := &packWriter{b: b}
 	for i := range parts {
@@ -264,6 +279,14 @@ func (b *backup) openSame(v db.Version) (string, *os.File, error) {
 		return path, nil, nil
 	}
 	return path, f, nil
+}
+
+// pathOrID is the path of a file, or its id when the path does not come.
+func (b *backup) pathOrID(id int64) string {
+	if p, err := b.path(id); err == nil {
+		return p
+	}
+	return fmt.Sprintf("<file %d>", id)
 }
 
 // path rebuilds the path of a file, remembering those of directories.
@@ -377,6 +400,9 @@ func (b *backup) recompress(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if len(vs) > 0 {
+		b.say(evUpkeep, "", "%d files have parts that older backups compressed less: compressing them again", len(vs))
+	}
 	pw := &packWriter{b: b} // for parts that shrink below packThreshold
 	for _, v := range vs {
 		done, err := b.recompressFile(ctx, v, pw)
@@ -449,6 +475,7 @@ func (b *backup) recompressFile(ctx context.Context, v db.Version, pw *packWrite
 		if err := b.replace(&p, np); err != nil {
 			return false, err
 		}
+		b.say(evUpkeep, path, "a part compressed again: %s to %s", fmtSize(p.Size), fmtSize(np.Size))
 		if err := b.maybeCheckpoint(ctx); err != nil {
 			return false, err
 		}
@@ -548,6 +575,8 @@ func (pw *packWriter) write(ctx context.Context, replaced *[32]byte) (db.Pack, e
 	if err := b.d.AddPack(k, moved, replaced); err != nil {
 		return k, err
 	}
+	var again int
+	var saved int64
 	for _, e := range pw.entries {
 		if e.np != nil {
 			if err := b.replace(&e.old, e.np); err != nil {
@@ -556,10 +585,17 @@ func (pw *packWriter) write(ctx context.Context, replaced *[32]byte) (db.Pack, e
 			if !e.old.Packed() {
 				b.upkeep.moved++
 			}
+			again++
+			saved += e.old.Size - e.np.Size
 		}
 	}
 	if replaced == nil {
 		b.upkeep.packs++
+		msg := fmt.Sprintf("pack %x written: %d parts, %s", k.ID[:6], len(pw.entries), fmtSize(k.Size))
+		if again > 0 {
+			msg += fmt.Sprintf("; %d of them compressed again, %s saved", again, fmtSize(saved))
+		}
+		b.say(evUpkeep, "", "%s", msg)
 	}
 	pw.entries = pw.entries[:0]
 	pw.buf.Reset()

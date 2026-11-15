@@ -38,8 +38,9 @@ func sampleScreen() screen {
 	}
 	return screen{v: v, now: now, rate: 10 << 20,
 		up: upScreen{known: true, max: 8, budget: 256 << 20, parts: 6, bytes: 150 << 20, counts: true}, upRate: 3 << 20, upBusy: 0.94,
-		scan:   scanView{items: 2400, bytes: 5e9, toRead: 1000 << 20, toReadFiles: 300, done: true},
-		events: []event{{now, evStored, "/home/me/docs/" + strings.Repeat("deep/", 30) + "a.txt", "stored in 1 parts: 1 new, 0 reused, 0 splits"}, {now, evError, "", "/home/me/secret: permission denied"}}}
+		scan: scanView{items: 2400, bytes: 5e9, toRead: 1000 << 20, toReadFiles: 300, done: true},
+		events: []event{{now, evStored, "/home/me/docs/" + strings.Repeat("deep/", 30) + "a.txt", "stored in 1 parts: 1 new, 0 reused, 0 splits"}, {now, evError, "", "/home/me/secret: permission denied"},
+			{now, evUpkeep, "", "pack 0102030405 written: 3 parts, 1.0 MB"}, {now, evDeleted, "/home/me/old.txt", "version of backups 1-2 deleted for space, 5.0 KB freed"}}}
 }
 
 func TestRenderStatus(t *testing.T) {
@@ -118,7 +119,8 @@ func TestRenderTUI(t *testing.T) {
 		"1 times, last 3m00s ago",
 		"6 of 8 sending, 157.3 MB · 3.1 MB/s · 94% full · 3 versions wait · 2 of earlier files",
 		"holiday.mkv", "104.9 MB of 419.4 MB", "Compression of new data by extension", ".txt", "5.00×", ".mkv",
-		"Recent", "permission denied", "deep/a.txt  stored in 1 parts", "q: stop and save the progress"} {
+		"Recent", "permission denied", "deep/a.txt  stored in 1 parts", "q: stop and save the progress",
+		"upkeep  pack 0102030405 written", "deleted /home/me/old.txt  version of backups 1-2 deleted for space"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("screen lacks %q:\n%s", want, all)
 		}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -200,7 +201,19 @@ func TestUpkeepExcluded(t *testing.T) {
 	defer func(v time.Duration) { excludedFor = v }(excludedFor)
 	excludedFor = 0
 	_, packsBefore := bs.objectsByKind()
-	out = bs.mustBackup(BackupOptions{})
+	prog := newProgress()
+	out = bs.mustBackup(BackupOptions{prog: prog})
+	for kind, pattern := range map[eventKind]string{
+		evDeleted: `/old/x0\.bin: 1 versions deleted, .* freed: left out of the config for over a week`,
+		evUpkeep:  `^pack [0-9a-f]{12} compacted into [0-9a-f]{12}: 4 parts kept, .* freed$`,
+	} {
+		if texts := said(prog, kind); !anySaid(texts, pattern) {
+			t.Errorf("no event like %q among %q", pattern, texts)
+		}
+	}
+	if texts := said(prog, evUpkeep); !anySaid(texts, `^deleted 1 objects whose parts moved elsewhere`) {
+		t.Errorf("no event of the old pack deleted after the save among %q", texts)
+	}
 	if !strings.Contains(out, "Upkeep: deleted 5 versions of 5 paths the config has left out for over a week; compacted 1 packs") {
 		t.Errorf("upkeep:\n%s", out)
 	}
@@ -242,7 +255,15 @@ func TestUpkeepPackSmall(t *testing.T) {
 	bs.write("gone.txt", content["gone.txt"])
 
 	packing(t, 64<<10, 1<<30)
-	out := bs.mustBackup(BackupOptions{})
+	prog := newProgress()
+	out := bs.mustBackup(BackupOptions{prog: prog})
+	for _, pattern := range []string{`^8 small parts are objects of their own: packing them$`,
+		`^pack [0-9a-f]{12} written: 8 parts, .*; 6 of them compressed again, .* saved$`,
+		`^deleted 8 objects whose parts moved elsewhere`} {
+		if texts := said(prog, evUpkeep); !anySaid(texts, pattern) {
+			t.Errorf("no event like %q among %q", pattern, texts)
+		}
+	}
 	// The new gone.txt goes into a pack of the walk; the 6 texts are
 	// compressed again into the upkeep's pack, r.bin, which does not
 	// compress, and the old gone.txt move into it as they are.
@@ -327,7 +348,11 @@ func TestUpkeepBudget(t *testing.T) {
 	packing(t, 64<<10, 1<<30)
 	defer func(f func(time.Duration) time.Duration) { upkeepBudget = f }(upkeepBudget)
 	upkeepBudget = func(time.Duration) time.Duration { return 0 }
-	out := bs.mustBackup(BackupOptions{})
+	prog := newProgress()
+	out := bs.mustBackup(BackupOptions{prog: prog})
+	if texts := said(prog, evUpkeep); !anySaid(texts, `^time is up \(until \d\d:\d\d:\d\d\) while packing small parts; the next backup goes on$`) {
+		t.Errorf("no event of the time running out among %q", texts)
+	}
 	if !strings.Contains(out, "Upkeep: nothing done; its time ran out while packing small parts, the next backup goes on") {
 		t.Errorf("upkeep without time:\n%s", out)
 	}
@@ -377,4 +402,75 @@ func TestDeferredDelete(t *testing.T) {
 		t.Error("the split part stays after the save")
 	}
 	bs.readsBack(3, map[string][]byte{"a.bin": a, "b.bin": b})
+}
+
+// failDelete fails to delete one object.
+type failDelete struct {
+	storage.Backend
+	name string
+}
+
+func (f failDelete) Delete(ctx context.Context, name string) error {
+	if name == f.name {
+		return errors.New("injected failure")
+	}
+	return f.Backend.Delete(ctx, name)
+}
+
+// TestEmptyTrash: what waited for a save is deleted, several at once, the
+// display says so and then shows what it showed before, and an object that
+// will not go is reported and left for the next backup.
+func TestEmptyTrash(t *testing.T) {
+	dir := t.TempDir()
+	st, err := storage.OpenLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errs bytes.Buffer
+	prog := newProgress()
+	b := &backup{session: &session{env: &Env{Stderr: &errs}, st: failDelete{st, meta.PartName([32]byte{7})}}, prog: prog}
+	for i := range 250 {
+		name := meta.PartName([32]byte{byte(i), 1})
+		if err := st.Put(context.Background(), name, strings.NewReader("x"), 1); err != nil {
+			t.Fatal(err)
+		}
+		b.later(name)
+	}
+	b.later(meta.PartName([32]byte{7}))
+	st.Put(context.Background(), meta.PartName([32]byte{7}), strings.NewReader("x"), 1)
+	prog.setPhase("upkeep: packing small parts")
+	b.emptyTrash(context.Background())
+	objs, err := st.List(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(objs) != 1 || objs[0].Name != meta.PartName([32]byte{7}) {
+		t.Errorf("left: %v", objs)
+	}
+	if !strings.Contains(errs.String(), "delete "+meta.PartName([32]byte{7})+", which moved: injected failure") {
+		t.Errorf("stderr: %s", errs.String())
+	}
+	if p := prog.getPhase(); p != "upkeep: packing small parts" {
+		t.Errorf("phase after: %q", p)
+	}
+	if len(b.trash) != 0 {
+		t.Errorf("%d names left in the trash", len(b.trash))
+	}
+}
+
+// said returns the texts of the events of a kind, with their paths.
+func said(prog *progress, kind eventKind) []string {
+	var out []string
+	for _, e := range prog.read(time.Now()).events {
+		if e.kind == kind {
+			out = append(out, strings.TrimPrefix(e.path+": "+e.text, ": "))
+		}
+	}
+	return out
+}
+
+// anySaid tells whether one of the texts matches a pattern.
+func anySaid(texts []string, pattern string) bool {
+	re := regexp.MustCompile(pattern)
+	return slices.ContainsFunc(texts, re.MatchString)
 }

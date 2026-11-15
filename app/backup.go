@@ -91,7 +91,7 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 			d.Close()
 		}
 	}()
-	b := &backup{session: s, d: d, dict: newDict(), owners: newOwners(s.hk), visited: map[string]bool{},
+	b := &backup{session: s, d: d, dict: newDict(), owners: newOwners(s.hk), visited: map[string]bool{}, paths: map[int64]string{0: ""},
 		verbose: opts.Verbose, tui: opts.TUI, hook: opts.hook, prog: prog, live: start, checkpointBase: opts.checkpointEvery}
 	b.up = newUploads(ctx, b, s.cfg.Uploads)
 	prog.setUploads(b.up.gauge)
@@ -337,6 +337,9 @@ func (b *backup) reconcile(ctx context.Context) error {
 			return err
 		}
 		b.stats.stray++
+	}
+	if b.stats.stray > 0 {
+		b.say(evDeleted, "", "%d objects in the storage that the database does not list", b.stats.stray)
 	}
 	for _, id := range lost {
 		versions, err := b.d.VersionsWithPart(id)
@@ -664,7 +667,11 @@ func (b *backup) say(kind eventKind, path, format string, args ...any) {
 		b.prog.event(kind, path, msg)
 	}
 	if b.verbose && !b.tui {
-		b.env.printf("%s: %s\n", path, msg)
+		if path == "" {
+			b.env.printf("%s\n", msg)
+		} else {
+			b.env.printf("%s: %s\n", path, msg)
+		}
 	}
 }
 

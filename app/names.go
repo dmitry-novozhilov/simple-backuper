@@ -196,3 +196,11 @@ func table(w io.Writer, rows [][]string, right ...int) {
 		fmt.Fprintln(w)
 	}
 }
+
+// backupRange is the backups holding a version: "3", or "3-7".
+func backupRange(v db.Version) string {
+	if v.LastN == v.FirstN {
+		return fmt.Sprint(v.FirstN)
+	}
+	return fmt.Sprintf("%d-%d", v.FirstN, v.LastN)
+}

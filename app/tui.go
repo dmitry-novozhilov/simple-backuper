@@ -675,6 +675,10 @@ func renderTUI(s screen, w, h int) []tline {
 				st, what = cyan, "version"
 			case evSkipped:
 				st, what = dim, "skipped"
+			case evUpkeep:
+				st, what = yellow, "upkeep"
+			case evDeleted:
+				st, what = magenta, "deleted"
 			}
 			l = tline{{dim, "  " + e.at.Format("15:04:05") + "  "}}
 			l.add(st, "%-8s", what)

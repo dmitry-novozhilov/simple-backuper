@@ -108,6 +108,8 @@ const (
 	evStored  // a file read and stored
 	evVersion // a new version from the old parts or without content
 	evSkipped
+	evUpkeep    // what the upkeep did, and what was deleted for it
+	evDeleted   // versions and objects deleted
 	evUnchanged // not shown
 )
 
@@ -151,6 +153,13 @@ func (p *progress) setPhase(phase string) {
 	p.mu.Lock()
 	p.phase = phase
 	p.mu.Unlock()
+}
+
+// getPhase is the phase shown now, for what puts it back afterwards.
+func (p *progress) getPhase() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.phase
 }
 
 func (p *progress) setUploads(g *uploadGauge) {

@@ -161,10 +161,7 @@ func (s *session) versionRow(v db.Version, name string) []string {
 	if v.Mode&syscall.S_IFMT == syscall.S_IFREG {
 		size = fmtSize(v.Size)
 	}
-	backups := fmt.Sprint(v.FirstN)
-	if v.LastN != v.FirstN {
-		backups += "-" + fmt.Sprint(v.LastN)
-	}
+	backups := backupRange(v)
 	switch v.Mode & syscall.S_IFMT {
 	case syscall.S_IFDIR:
 		if name != "" {

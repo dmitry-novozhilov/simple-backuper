@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+
+	"github.com/dmitry-novozhilov/simple-backuper/db"
 )
 
 // space keeps the storage under the config's space_limit by deleting
@@ -71,7 +73,7 @@ func (sp *space) ensure(ctx context.Context, add int64, pending [][32]byte) erro
 			sp.deferred = append(sp.deferred, id)
 			continue
 		}
-		if err := sp.deleteVersion(ctx, id); err != nil {
+		if err := sp.deleteVersion(ctx, v); err != nil {
 			return err
 		}
 	}
@@ -79,12 +81,15 @@ func (sp *space) ensure(ctx context.Context, add int64, pending [][32]byte) erro
 }
 
 // deleteVersion deletes a version for space.
-func (sp *space) deleteVersion(ctx context.Context, id int64) error {
-	bytes, err := sp.b.dropVersion(ctx, id)
+func (sp *space) deleteVersion(ctx context.Context, v db.Version) error {
+	b := sp.b
+	path := b.pathOrID(v.FileID)
+	bytes, err := b.dropVersion(ctx, v.ID)
 	sp.bytes += bytes
 	if err != nil {
 		return err
 	}
+	b.say(evDeleted, path, "version of backups %s deleted for space, %s freed", backupRange(v), fmtSize(bytes))
 	sp.versions++
 	sp.b.publish(false)
 	return nil

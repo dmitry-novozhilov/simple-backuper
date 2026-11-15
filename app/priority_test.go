@@ -53,7 +53,11 @@ func TestRefreshPriorities(t *testing.T) {
 		used += o.Size
 	}
 	bs.setLimit(used + 20<<10)
-	out = bs.mustBackup(BackupOptions{})
+	prog := newProgress()
+	out = bs.mustBackup(BackupOptions{prog: prog})
+	if texts := said(prog, evDeleted); !anySaid(texts, `/old/x\.bin: version of backups 1-2 deleted for space, .* freed$`) {
+		t.Errorf("no event of the deletion for space among %q", texts)
+	}
 	if !strings.Contains(out, "Priorities from the config changed for 2 paths") || !strings.Contains(out, "Deleted for space: 1 versions") {
 		t.Errorf("summary:\n%s", out)
 	}
