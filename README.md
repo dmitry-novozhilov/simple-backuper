@@ -1,117 +1,196 @@
-[![CPAN](https://img.shields.io/cpan/v/App-SimpleBackuper.svg)](https://metacpan.org/release/App-SimpleBackuper)
+# Simple Backuper
 
-# What's this
-**Simple-backuper** is a simple tool for backuping files and restoring it from backups.
+A small backup tool for Linux hosts. It encrypts your files, deduplicates them and keeps them in an S3-compatible bucket or in a directory, with as many versions of every file as the space allows, most valuable first. One static binary, one config file, a handful of commands.
 
-# Benefits
-- Simplicity and transparency. Few lib files and one short script. Most programmers can understand it.
-- Efficient use of disk space (incremental backup):
-  - Automatic deduplication of parts of files (most modified files differ only partially).
-  - All files will be compressed with archivator (compression level may be configured).
-  - Incremental backup format doesn't require initial data snapshot.
-- Security:
-  - All files will be encrypted with AES256 + RSA4096.
-  - Encryption doing before data send to storage host.
-  - For backuping you don't need to keep private RSA key accessible to this program. It needs only for restoring.
-  - Thus, even with the backup data, no one can get the source files from them. And also no one can fake a backup.
-- You can specify different priorities for any files.
-- For recover your backup you need only: access to storage host, your crypting keys and some backup options.
-- You can backup to local directory or to remote sftp server.
-- Requires on backuper host: perl and some perl libs.
-- Requires on SFTP storage host: disk space only.
+This is the third generation of the tool, a rewrite in Go. The Perl version that lived in this repository before (`App::SimpleBackuper` on CPAN) used a different storage format and is not compatible with this one; see [Coming from the Perl version](#coming-from-the-perl-version).
 
-# Installing
+## What it does
 
-You can install simple-backuper from CPAN (perl packages repository) or directly from github.
+- **Encryption before upload.** Every file is cut into frames, each frame is compressed with zstd and encrypted with AES-256-GCM under a random per-part key. The storage holds ciphertext, keyed hashes and encrypted names. Nothing in the storage reads the content.
+- **The password is the only key.** All the keys are derived from one password. The host that makes backups keeps a public key and a host key: it can write backups and see its own file names, but it cannot read what it uploaded. Restoring needs the password and nothing else, so a lost host is no loss.
+- **Deduplication across files and versions.** Frames are cut by content, so an insert in the middle of a file shifts nothing: unchanged frames are found by their hash and reused. A change inside a large file re-uploads only the changed frames. A part in the storage is split in place when a new version shares only a piece of it, without downloading or re-uploading anything.
+- **Versions by priority.** Every path has a priority from the config. When the storage is over its limit, the least valuable version goes first: the lowest priority, and among equal priorities the oldest and largest. Nothing of priority 50 is deleted while anything of priority 5 remains.
+- **The database lives in the storage.** The host downloads it for the duration of a run, verifies its signature and uploads it back. There is nothing to keep on the host except the config.
+- **Blind replication.** A replica of any size takes the most valuable whole groups of parts that fit, with no keys at all. It is a complete storage to restore from.
 
-## From CPAN
+The design is written up in [spec.md](spec.md) (in Russian).
 
-`cpan install App::SimpleBackuper`
+## Installing
 
-## From GitHub
+With Go 1.21 or newer, which downloads the toolchain the module asks for:
 
-- `git clone https://github.com/dmitry-novozhilov/simple-backuper.git`
-- `cd simple-backuper`
-- `perl Makefile.pl`
-- `make`
-- `sudo make install`
+```
+go install github.com/dmitry-novozhilov/simple-backuper@latest
+```
 
-Required libraries you can install from your distro package manager:
-`apt install libcrypt-rijndael-perl libcrypt-openssl-rsa-perl libcompress-raw-lzma-perl libdigest-sha-perl libtext-glob-perl libtry-tiny-perl libnet-sftp-foreign-perl libconst-fast-perl libmime-base64-perl libjson-pp-perl`
+Or from a clone, with `make`:
 
-# Configuring
+```
+git clone https://github.com/dmitry-novozhilov/simple-backuper.git
+cd simple-backuper
+make test build
+make install
+```
 
-You need a configuration file. By default simple-backuper trying to read ~/.simple-backuper/config, but you can use other path.
-In this case you need specify --cfg option on all simple-backuper run.  
-This file is json with comments allowed. It can be like this:
+`make install` puts the binary into the first writable directory of your `PATH`, such as `~/.local/bin`, and says where. `sudo make install` lands in `/usr/local/bin`; `make install BINDIR=<dir>` chooses the directory. The result is one static binary, `simple-backuper`, with no runtime dependencies. `simple-backuper version` tells which build it is.
+
+## Configuring
+
+The config is JSON with comments and trailing commas, by default at `~/.simple-backuper/config`. Every command takes `--config <path>` to use another one. The directory of the config also holds the local copy of the database and a lock file.
+
 ```javascript
 {
-    "db":                   "~/.simple-backuper/db",        // This database file changes every new backup. ~/.simple-backuper/db - is a default value.
-    
-    "compression_level":    9,                              // LZMA algorythm supports levels 1 to 9
-    
-    "public_key":           "~/.simple-backuper/key.pub",   // This key using with "backup" command.
-                                                            // For restore-db command you need to use private key of this public key.
-                                                            
-                                                            // Creating new pair of keys:
-                                                            // Private (for restoring): openssl genrsa -out ~/.simple-backuper/key 4096
-                                                            // Public (for backuping): openssl rsa -in ~/.simple-backuper/key -pubout > ~/.simple-backuper/key.pub
-                                                            // Keep the private key as your most valuable asset. Copy it to a safe place.
-                                                            // It is desirable not in the backup storage, otherwise it will make it possible to use the backup data for someone other than you.
-    
-    "storage":              "/mnt/backups",                 // Use "host:path" or "user@host:path" for remote SFTP storage.
-                                                            // All transfered data already encrypted.
-                                                            // If you choose SFTP, make sure that this SFTP server works without a password.
-                                                            // This can be configured with ~/.ssh/ config and ssh key-based authorization.
-    
-    "space_limit":          "100G",                         // Maximum of disc space on storage.
-                                                            // While this limit has been reached, simple-backuper deletes the oldest and lowest priority file.
-                                                            // K means kilobytes, M - megabytes, G - gygabytes, T - terabytes.
-    
-    "files": {                                              // Files globs with it's priorityes.
-        "~":                            5,
-        "~/.gnupg":                     50,                 // The higher the priority, the less likely it is to delete these files.
-        "~/.bash_history":              0,                  // Zero priority prohibits backup. Use it for exceptions.
-        "~/.cache":                     0,
-        "~/.local/share/Trash":         0,
-        "~/.mozilla/firefox/*/Cache":   0,
-        "~/.thumbnails":                0,
-    }
+    // Where the backups go: an S3 bucket with a prefix, or a directory.
+    "storage":     "s3://my-bucket/backups/laptop",   // or "/mnt/backups", "~/backups"
+
+    // How to reach the S3 service. Every field is optional: the credentials default to
+    // AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, the endpoint to AWS_ENDPOINT_URL, then s3.amazonaws.com.
+    "s3": {
+        "endpoint":   "s3.eu-central-003.backblazeb2.com",
+        "region":     "",
+        "access_key": "...",
+        "secret_key": "...",
+        "insecure":   false,     // plain HTTP, for local test servers
+    },
+
+    // The most the storage may hold. When reached, the least valuable versions are deleted
+    // before each upload. K, M, G and T are powers of 1000. No field, or empty: no limit.
+    "space_limit": "100G",
+
+    // How many new parts go up at once, 8 if absent. Each request to a remote server waits
+    // for the network; several at a time hide that, at up to 256 MB of memory in flight.
+    "uploads": 8,
+
+    // zstd level by file extension, 0 stores as is. "default" is for the rest and is 3 if absent.
+    "compression": { "default": 3, "jpg": 0, "jpeg": 0, "mp4": 0, "zip": 0, "gz": 0 },
+
+    // What to back up: paths or globs with priorities. A path takes the priority of the longest
+    // rule matching it or one of its parents. 0 excludes, and the higher the priority, the later
+    // its versions are deleted when space runs out.
+    "files": {
+        "~":                          5,
+        "~/.gnupg":                   50,
+        "~/.ssh":                     50,
+        "~/.cache":                   0,
+        "~/.local/share/Trash":       0,
+        "~/.mozilla/firefox/*/Cache": 0,
+    },
+
+    // Optional: where replicate copies to. "s3" defaults to the section above.
+    "replica": { "storage": "s3://other-bucket/laptop", "space_limit": "50G" },
 }
 ```
 
-# First (initial) backup
+`init` and `connect` add three more fields, `enc_pub`, `sign_seed` and `hk`, and make the file readable by its owner only. Keep the rest of the file as you like: they edit it in place without touching your comments.
 
-After configuring you need to try backuping to check for it works:
-`simple-backuper backup --backup-name initial --verbose`  
-The initial backup will take a long time. It takes me more than a day.  
-The next backups will take much less time. Because usually only a small fraction of the files are changed.
+## Commands
 
-# Scheduled backups
-
-You can add to crontab next command:
 ```
-0 0 * * * simple-backuper backup --backup-name `date -Idate`
-```
-It creates backup named as date every day.
-
-# Logging
-
-Simple backuper is so simple that it does not log itself. You can write logs from STDOUT & STDERR:
-```
-0 0 * * * simple-backuper backup --backup-name `date -Idate` 2>&1 >> simple-backuper.log
+simple-backuper init                                                 create a storage for this config
+simple-backuper connect                                              join this host to an existing storage
+simple-backuper backup [--name <name>] [--verbose] [--tui]           make a backup
+simple-backuper restore --path <path> --to <path> [--backup <name|N>] [--write] [--verbose]
+simple-backuper ls [<path>] [--backup <name|N>]                      what the backups hold
+simple-backuper check [--deep]                                       compare the storage with its database
+simple-backuper replicate [--to <storage>] [--limit <size>]          copy the most valuable groups elsewhere
+simple-backuper rekey                                                change the password
 ```
 
-# Recovering
+Every command takes `--config <path>`. Passwords are asked on the terminal without echo, or read as a line from stdin when it is not a terminal.
 
-1. The first thing you need is a database file. If you have it, move to next step. Otherwise you can restore it from your backup storage:  
-   `simple-backuper restore-db --storage YOUR_STORAGE --priv-key KEY`  
-   YOUR_STORAGE - is your `storage` option from config. For example `my_ssh_backup_host:/path/to/backup/`.  
-   KEY - is path to your private key!
-2. Chose backup and files by exploring you storage by commands like `simple-backuper info`, `simple-backuper info /home`,..
-3. Try to dry run of restoring files: `simple-backuper restore --path CHOSED_PATH --backup-name CHOSED_BACKUP --storage YOUR_STORAGE --destination TARGET_DIR`  
-   CHOSED_PATH - is path in backup to restoring files.  
-   CHOSED_BACKUP - is what version of your files must be restored.  
-   YOUR_STORAGE - is your `storage` option from config. For example `my_ssh_backup_host:/path/to/backup/`.  
-   TARGET_DIR - is dir for restored files.
-4. If all ok, run restoring files with same command and `--write` argument!
+## First backup
+
+1. Write the config.
+2. `simple-backuper init` asks for a password twice. Choose a long one: the keys are derived from it, and anyone with the storage can try passwords offline at the cost of a second and a gigabyte of memory each. There is no recovery without it.
+3. `simple-backuper backup --name initial --verbose` shows every file as it goes. The first backup uploads everything and takes a while; the next ones upload what changed.
+
+## Scheduled backups
+
+```
+0 3 * * * simple-backuper backup >> ~/.simple-backuper/backup.log 2>&1
+```
+
+A backup without `--name` is named by its start time. The command prints a summary at the end, reports every file it could not read, and exits with status 1 if there were any. It takes a lock in the storage, so two hosts cannot write one storage at a time; a lock older than a day is taken as a leftover of a crash, and one left by a crashed run of the same host and config is taken over at once.
+
+## Progress and interruptions
+
+On a terminal, `backup` keeps a status line on stderr: a bar of the share done with the bytes, speed, time left and the current file written over it. The time left is priced from the whole run, per file and per byte of the files read so far, so a directory of small files does not make it jump. `--tui` shows a full screen instead, its bars as wide as the screen with their figures written over them: the progress and the time left, new data against data already in the storage, the compression achieved overall and by file extension, the space used, a map of the file being read showing which of its bytes were found in the storage and where the new ones are on their way (compressing, waiting to upload, uploading, uploaded), and the latest events. A file is reported as stored once all its parts have been uploaded and its version is in the database. `q` on that screen stops the backup. Without a terminal, as under cron, there is neither.
+
+The time left counts the files expected to be read: those whose status changed since the previous backup started. A first backup expects to read everything.
+
+New parts go up in the background, `uploads` of them at a time, while the backup reads on. A version of a file is recorded once all its parts have landed, so a saved database never lists an object that is not there.
+
+A long backup saves its database to the storage as it goes, every ten minutes or so, and once more when it is interrupted with Ctrl-C or `q` or stops on an error. The next `backup` continues it where it stopped instead of starting over: files already done are skipped, and parts uploaded for a file that was cut in the middle are reused when the file is read again. The database saved on the way out also stays on the host as the local copy, so the next run does not download it again. A second Ctrl-C quits at once, losing only what was done since the last save. Until it is finished, `restore` and `ls` take the previous finished backup by default.
+
+A request the storage fails, with no answer within a minute or an error such as 503, is sent again, up to ten attempts in all; every failed attempt is printed, and while the database goes up the status line shows the last one. When the database cannot be uploaded at all, whether on a save or at the end, it stays on the host in the directory of the config, and the next `backup` there continues from it: nothing uploaded since the last save that went through is lost. A save that failed is not tried again on the way out.
+
+## Looking around
+
+`simple-backuper ls` lists the backups and the top level. `simple-backuper ls /home/me` shows the versions of a path and its entries with their modes, owners, sizes, mtimes and the range of backups holding them. `--backup` narrows it to what one backup held.
+
+`simple-backuper check` compares the storage with the database and reports stray objects, lost parts and the versions they make incomplete. `--deep` reads every part and checks it against the database. It needs no keys, so it also works for a replica from any machine. It repairs nothing: the next backup cleans stray objects among the parts and drops the versions whose parts are gone.
+
+## Recovering
+
+On any machine with the storage reachable:
+
+1. Write a config with `storage` and, for S3, the `s3` section. Nothing else is needed: no keys, no database.
+2. `simple-backuper restore --path /home/me/Documents --to /tmp/documents` asks for the password and reports what it would do. `--backup` picks a backup by name or number, the newest by default.
+3. The same command with `--write` does it.
+
+`--to` is what the restored path becomes, as with `cp`: the entries of a directory land directly in it. The default backup is the newest finished one. Files already there with the right content are left alone, so restoring over a damaged tree downloads only what differs. Owners are set only when running as root; modes and mtimes always.
+
+To keep making backups from the new machine, run `simple-backuper connect` with the password: it writes the keys into the config.
+
+## Replication
+
+```
+simple-backuper replicate --to s3://other-bucket/laptop --limit 50G
+```
+
+or, with the `replica` section in the config, just `simple-backuper replicate`. The replica gets the most valuable groups of parts that fit, the database and the metadata. It is a storage like any other: `restore` works from it with the password, `check` shows which versions did not fit. Run it from the backup host after the backup, or from any other machine: it needs no keys.
+
+## Changing the password
+
+`simple-backuper rekey` asks for the current and the new password and re-seals every key in the storage. The content is not touched. Every other host using the storage must then remove `enc_pub`, `sign_seed` and `hk` from its config and run `connect` with the new password; until it does, its backups refuse to run, because its keys no longer match the storage.
+
+## What is in the storage
+
+```
+meta           the parameters of the password derivation and the chunking, the signing key, the sealed host key; signed
+lock           the host that is backing up right now and since when
+db/<N>         the database after backup N, zstd-compressed SQLite with a signature; the three newest are kept
+parts/ab/<id>  the parts: sequences of encrypted frames, named by the hash of their ciphertext; ab is the first byte of the id
+```
+
+The parts are spread over 256 prefixes because servers that keep an object as a directory on a file system, RustFS and MinIO among them, are bound by the file system's limit of subdirectories in one directory: ext4 without `dir_nlink` stops at 65000, and each backed up file makes at least one part.
+
+The database structure is open: a replicator or an auditor sees a tree without names, sizes, times, keyed hashes and sealed keys. Names, symlink targets and owner names are encrypted; the hashes are keyed, so the storage cannot check whether content known to it is there.
+
+## S3 servers
+
+Any S3-compatible server should do. What is used: SigV4 with path-style addressing, unsigned payloads, `PutObject` and multipart uploads, `GetObject` with ranges, `HeadObject`, `DeleteObject`, `ListObjectsV2`, `GetBucketLocation` when no region is configured. Splitting a part in place uses `UploadPartCopy` with a source range; a server that refuses it gets the split through the client, which downloads up to a part each time and says so once per run. The bucket must exist; leave versioning off, or deleted parts stay as old versions and the space limit means nothing.
+
+Tested against:
+
+- [Garage](https://garagehq.deuxfleurs.fr/) 2.5.0: everything on the server, except that Garage will not copy ranges of the objects under 3072 bytes it stores inline, which the client then does; a part that small and splittable takes highly compressible data.
+- [RustFS](https://rustfs.com/) 1.0.5: everything on the server.
+- [moto](https://github.com/getmoto/moto) as a stand-in for AWS S3.
+
+`make test-s3` downloads the pinned Garage and RustFS releases into `~/.cache/simple-backuper-test`, starts each on a loopback port with a fresh data directory and runs the storage tests and a backup, restore, check and replicate cycle against it. Any other server: `go test ./storage ./app -run TestS3Env` with `SB_TEST_S3_ENDPOINT`, `SB_TEST_S3_BUCKET`, `SB_TEST_S3_ACCESS`, `SB_TEST_S3_SECRET`, optionally `SB_TEST_S3_REGION`, and `SB_TEST_S3_INSECURE=1` for plain HTTP; the tests use a fresh prefix of the bucket and empty it afterwards.
+
+## Limits
+
+- Linux only: it uses `flock` and the Unix stat fields.
+- Storage is S3 or a directory, see [S3 servers](#s3-servers). SFTP, which the Perl version had, is not supported: splitting a part in place needs server-side range copies.
+- Frames are at least 1 MiB, so deduplication does not see changes finer than that, and a new part is at most 64 MiB.
+- The database is downloaded at the start of every run unless the local copy is current, and uploaded whole at the end. A million files make on the order of a hundred megabytes of it.
+- Symlinks are stored as symlinks and never followed. Sockets, devices and FIFOs are skipped. Hard links are stored as separate files.
+
+## Coming from the Perl version
+
+The storage format, the database and the keys are new, so an old storage cannot be continued. Keep it for its history and start a new one with `init`; restore from the old one with the last Perl release, `App::SimpleBackuper` 0.2.26 from CPAN. The config is almost the same, apart from the keys: `public_key`, `db` and `compression_level` are gone, `compression` and `s3` are new, and SFTP storages have to move to S3 or a directory.
+
+## License
+
+GPL-3.0, see [LICENSE](LICENSE).

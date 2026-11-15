@@ -1,0 +1,200 @@
+// Command simple-backuper backs up a host's files into an S3-compatible
+// or local storage, encrypted and deduplicated. Design in spec.md.
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"runtime/debug"
+	"syscall"
+
+	"github.com/dmitry-novozhilov/simple-backuper/app"
+	"github.com/dmitry-novozhilov/simple-backuper/config"
+	"golang.org/x/term"
+)
+
+const usage = `Usage: simple-backuper <command> [options]
+
+Commands:
+    init       create a storage: asks for a password, writes meta and adds the keys to the config
+    connect    join an existing storage by its password and add the keys to the config
+    backup     back up the files of the config; options: --name <name>, --verbose, --tui
+               shows its progress on a terminal, saves it as it goes and continues an interrupted backup
+    restore    put a path of a backup back on disk, by the password; nothing is written without --write
+               --path <path in the backup> --to <where it goes, as with cp> [--backup <name|N>] [--write] [--verbose]
+    ls         show the backups, or the versions and entries of a path: ls [<path>] [--backup <name|N>]
+    check      compare the storage with its database; --deep reads every part; no keys needed
+    replicate  copy the most valuable groups of parts that fit into another storage: [--to <storage>] [--limit <size>],
+               by default replica.storage and replica.space_limit of the config; no keys needed
+    rekey      change the password: reseal the keys and sign anew; other hosts then connect again
+    version    print the version
+
+Options:
+    --config <path>    configuration file, default ~/.simple-backuper/config;
+                       its directory also holds the local copy of the database and the lock
+
+The configuration file is JSON with comments and trailing commas:
+{
+    "storage":     "s3://bucket/prefix",   // or a directory: "/mnt/backups", "~/backups"
+    "s3":          { "endpoint": "s3.example.com", "access_key": "...", "secret_key": "..." },
+                   // credentials default to AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY,
+                   // endpoint to AWS_ENDPOINT_URL, then s3.amazonaws.com
+    "space_limit": "100G",                 // K, M, G, T; no field or empty: no limit
+    "compression": { "default": 3, "jpg": 0, "mp4": 0, "zip": 0 },   // zstd level by extension, 0 stores as is
+    "files": {                             // paths or globs with priorities; 0 excludes
+        "~":         5,
+        "~/.gnupg":  50,
+        "~/.cache":  0,
+    },
+}
+init and connect add enc_pub, sign_seed and hk to it.
+`
+
+// version is set by the Makefile from git describe. A go install build
+// reports the version of the module instead.
+var version string
+
+func versionString() string {
+	if version != "" {
+		return version
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		return bi.Main.Version
+	}
+	return "dev"
+}
+
+func main() {
+	if len(os.Args) < 2 || os.Args[1] == "help" || os.Args[1] == "-h" || os.Args[1] == "--help" {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	name, args := os.Args[1], os.Args[2:]
+	if name == "version" || name == "--version" {
+		fmt.Println("simple-backuper", versionString())
+		return
+	}
+	env := &app.Env{Stdout: os.Stdout, Stderr: os.Stderr, Password: askPassword}
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.StringVar(&env.ConfigPath, "config", config.DefaultPath(), "configuration file")
+	var run func(context.Context) error
+	maxArgs := 0
+	switch name {
+	case "init":
+		run = func(ctx context.Context) error { return app.Init(ctx, env) }
+	case "connect":
+		run = func(ctx context.Context) error { return app.Connect(ctx, env) }
+	case "backup":
+		var opts app.BackupOptions
+		fs.StringVar(&opts.Name, "name", "", "name of the backup, its start time by default")
+		fs.BoolVar(&opts.Verbose, "verbose", false, "print every file")
+		fs.BoolVar(&opts.TUI, "tui", false, "show the progress on a full screen")
+		run = func(ctx context.Context) error { return app.Backup(ctx, env, opts) }
+	case "restore":
+		var opts app.RestoreOptions
+		fs.StringVar(&opts.Backup, "backup", "", "name or number of the backup, the newest by default")
+		fs.StringVar(&opts.Path, "path", "", "the path in the backup to restore")
+		fs.StringVar(&opts.To, "to", "", "what the path becomes on disk")
+		fs.BoolVar(&opts.Write, "write", false, "write; without it only report")
+		fs.BoolVar(&opts.Verbose, "verbose", false, "report the nodes that need nothing too")
+		run = func(ctx context.Context) error { return app.Restore(ctx, env, opts) }
+	case "ls":
+		var opts app.LsOptions
+		fs.StringVar(&opts.Backup, "backup", "", "name or number of the backup to show, all by default")
+		maxArgs = 1
+		run = func(ctx context.Context) error { opts.Path = fs.Arg(0); return app.Ls(ctx, env, opts) }
+	case "check":
+		var opts app.CheckOptions
+		fs.BoolVar(&opts.Deep, "deep", false, "read every part and check its frames")
+		run = func(ctx context.Context) error { return app.Check(ctx, env, opts) }
+	case "replicate":
+		var opts app.ReplicateOptions
+		fs.StringVar(&opts.To, "to", "", "the destination storage, replica.storage of the config by default")
+		fs.StringVar(&opts.Limit, "limit", "", "size limit of the destination, replica.space_limit by default")
+		run = func(ctx context.Context) error { return app.Replicate(ctx, env, opts) }
+	case "rekey":
+		run = func(ctx context.Context) error { return app.Rekey(ctx, env) }
+	default:
+		fmt.Fprintf(os.Stderr, "simple-backuper: unknown command %q\n%s", name, usage)
+		os.Exit(2)
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(os.Stderr, usage)
+		}
+		os.Exit(2) // flag has printed any other error itself
+	}
+	if fs.NArg() > maxArgs {
+		fmt.Fprintf(os.Stderr, "simple-backuper %s: unexpected argument %q\n", name, fs.Arg(maxArgs))
+		os.Exit(2)
+	}
+	// The first interrupt cancels the command, which may take a moment to
+	// wind down: backup saves its progress. The second one kills it.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+	err := run(ctx)
+	stop()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "simple-backuper:", err)
+		os.Exit(1)
+	}
+}
+
+// stdin is shared by the password prompts so that two piped lines are
+// not swallowed by the buffer of the first.
+var stdin = bufio.NewReader(os.Stdin)
+
+// askPassword reads a password from the terminal without echo, or a line
+// from a pipe.
+func askPassword(prompt string) ([]byte, error) {
+	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) {
+		line, err := stdin.ReadString('\n')
+		if err != nil && (err != io.EOF || line == "") {
+			return nil, err
+		}
+		return []byte(trimEOL(line)), nil
+	}
+	fmt.Fprint(os.Stderr, prompt)
+	defer fmt.Fprintln(os.Stderr)
+	// An interrupt while the echo is off would leave the terminal so:
+	// restore it and leave the way the shell expects.
+	state, err := term.GetState(fd)
+	if err != nil {
+		return nil, err
+	}
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt)
+	defer close(sig)       // second: lets the goroutine go
+	defer signal.Stop(sig) // first: nothing is sent to a closed channel
+	go func() {
+		if _, ok := <-sig; ok {
+			term.Restore(fd, state)
+			fmt.Fprintln(os.Stderr)
+			os.Exit(130)
+		}
+	}()
+	p, err := term.ReadPassword(fd)
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func trimEOL(s string) string {
+	for _, eol := range []string{"\n", "\r"} {
+		if len(s) > 0 && s[len(s)-1:] == eol {
+			s = s[:len(s)-1]
+		}
+	}
+	return s
+}
