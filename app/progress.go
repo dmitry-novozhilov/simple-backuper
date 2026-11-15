@@ -47,14 +47,16 @@ type view struct {
 	walkStarted, fileStarted time.Time
 	fit                      costFit
 
-	file      string // the regular file being read, "" between files
-	fileSize  int64
-	fileRead  int64
-	fileMap   [mapCells]cell
-	exts      map[string]extStat // compression of new data by extension
-	plainNew  int64              // plaintext of new frames
-	storedNew int64              // what they take in the storage
-	plainOld  int64              // plaintext of frames found in the storage
+	file       string // the regular file being read, "" between files
+	fileSize   int64
+	fileRead   int64
+	fileMap    [mapCells]cell
+	exts       map[string]extStat // compression of new data by extension
+	plainNew   int64              // plaintext of new frames
+	storedNew  int64              // what they take in the storage
+	plainAsIs  int64              // of plainNew, stored as is without trying to compress
+	storedAsIs int64              // what that takes in the storage
+	plainOld   int64              // plaintext of frames found in the storage
 
 	spaceUsed, spaceLimit int64
 	deletedVersions       int
@@ -95,6 +97,7 @@ type mapSpan struct {
 type extStat struct {
 	files         int
 	plain, stored int64
+	asIs          int64 // of plain, stored as is without trying to compress
 }
 
 type eventKind int
@@ -376,14 +379,20 @@ func (b *backup) mapEach(lo, hi int64, f func(c *cell, n int64)) {
 	}
 }
 
-// newData counts a new frame of a file with extension ext.
-func (b *backup) newData(ext string, plain, stored int64) {
+// newData counts a new frame of a file with extension ext; asIs says it
+// was stored without trying to compress it.
+func (b *backup) newData(ext string, plain, stored int64, asIs bool) {
 	if b.live.exts == nil {
 		b.live.exts = map[string]extStat{}
 	}
 	e := b.live.exts[ext]
 	e.plain += plain
 	e.stored += stored
+	if asIs {
+		e.asIs += plain
+		b.live.plainAsIs += plain
+		b.live.storedAsIs += stored
+	}
 	b.live.exts[ext] = e
 	b.live.plainNew += plain
 	b.live.storedNew += stored

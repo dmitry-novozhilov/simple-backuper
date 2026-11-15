@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/dmitry-novozhilov/simple-backuper/config"
+	"github.com/dmitry-novozhilov/simple-backuper/compression"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
 	"github.com/dmitry-novozhilov/simple-backuper/part"
 )
@@ -72,9 +72,9 @@ func Stats(ctx context.Context, env *Env) error {
 		if err != nil {
 			return fmt.Errorf("file %d: %w", f.ID, err)
 		}
-		e := byExt[config.Ext(string(name))]
+		e := byExt[compression.Ext(string(name))]
 		if e == nil {
-			e = &ext{name: config.Ext(string(name))}
+			e = &ext{name: compression.Ext(string(name))}
 			byExt[e.name] = e
 		}
 		e.files++
@@ -102,33 +102,79 @@ func Stats(ctx context.Context, env *Env) error {
 	}
 	others.name = fmt.Sprintf("(%d others)", nOthers)
 	slices.SortFunc(exts, func(a, b *ext) int { return cmp.Or(cmp.Compare(b.plain, a.plain), cmp.Compare(a.name, b.name)) })
-	rows := [][]string{{"ext", "files", "plain", "stored", "ratio", "level"}}
-	row := func(e *ext, level string) {
+	zs, err := s.readStats(d, 0)
+	if err != nil {
+		env.errorf("the compression statistics do not read: %v\n", err)
+	}
+	rows := [][]string{{"ext", "files", "plain", "stored", "ratio", "measured", "decision"}}
+	row := func(e *ext, measured, decision string) {
 		name := e.name
 		if name == "" {
 			name = "(none)"
 		}
-		ratio := "-"
-		if e.plain > 0 {
-			ratio = fmt.Sprintf("%.3f", float64(e.stored-e.frames*(part.HeaderLen+part.TagLen))/float64(e.plain))
-		}
-		rows = append(rows, []string{name, fmt.Sprint(e.files), fmtSize(e.plain), fmtSize(e.stored), ratio, level})
+		rows = append(rows, []string{name, fmt.Sprint(e.files), fmtSize(e.plain), fmtSize(e.stored),
+			ratio(e.stored-e.frames*(part.HeaderLen+part.TagLen), e.plain), measured, decision})
 	}
 	for _, e := range exts {
-		level, ok := s.cfg.Levels[e.name]
-		if !ok {
-			level = s.cfg.Default
+		measured, decision := "-", "-"
+		if zs != nil {
+			measured, decision = judged(zs, zs.Class(compression.Extension, e.name, ""))
 		}
-		row(e, fmt.Sprint(level))
+		row(e, measured, decision)
 	}
 	if others.files > 0 {
-		row(others, "")
+		row(others, "", "")
 	}
-	row(total, "")
+	row(total, "", "")
 	env.printf("The newest versions of %d files, by extension:\n", total.files)
 	table(env.out(), rows, 1, 2, 3, 4, 5)
 	env.printf("ratio: frame bodies to plaintext, without the %d bytes of header and tag of each frame; 1.000 is stored as is\n", part.HeaderLen+part.TagLen)
-	env.printf("level: the zstd level the config gives now; parts written earlier may have used another\n")
 	env.printf("(N others): extensions under %s each\n", fmtSize(statsMinRow))
+	if zs == nil {
+		env.printf("No compression statistics yet: backups gather them\n")
+		return nil
+	}
+	env.printf("measured, decision: what the backups compressed of the extension, and what they do with it by the extension alone;\n")
+	env.printf("    under %s measured a class is compressed at best, which measures it, and a file is judged first\n", fmtSize(zs.Min))
+	env.printf("    by its extension with its signature, then by its signature, then by its extension\n")
+
+	rows = [][]string{{"signature", "measured", "ratio", "decision"}}
+	pairs := 0
+	for _, c := range zs.Classes() {
+		switch {
+		case c.Kind == compression.Pair:
+			pairs++
+		case c.Kind == compression.Sig && c.Plain >= zs.Min:
+			_, decision := judged(zs, &c)
+			rows = append(rows, []string{c.Sig, fmtSize(c.Plain), ratio(c.Out, c.Plain), decision})
+		}
+	}
+	env.printf("\nSignatures the backups measured %s or more of:\n", fmtSize(zs.Min))
+	if len(rows) == 1 {
+		env.printf("none\n")
+	} else {
+		table(env.out(), rows, 1, 2)
+	}
+	env.printf("signature: %s, or the first 4 bytes of a file in hex; the statistics also hold %d pairs of extension and signature\n", compression.Text, pairs)
 	return nil
+}
+
+// ratio is out to plain with three decimals, "-" for nothing.
+func ratio(out, plain int64) string {
+	if plain == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%.3f", float64(out)/float64(plain))
+}
+
+// judged is what a class has measured and what it decides, best when it
+// has not measured enough to decide.
+func judged(zs *compression.Stats, c *compression.Class) (measured, decision string) {
+	if c == nil {
+		return "-", "best"
+	}
+	if c.Plain >= zs.Min && !c.Worth() {
+		return fmtSize(c.Plain), "as is"
+	}
+	return fmtSize(c.Plain), "best"
 }

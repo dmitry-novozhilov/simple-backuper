@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dmitry-novozhilov/simple-backuper/cdc"
+	"github.com/dmitry-novozhilov/simple-backuper/compression"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 	"github.com/dmitry-novozhilov/simple-backuper/storage"
@@ -120,6 +121,11 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 	if err := b.begin(dumps, opts.Name, now); err != nil {
 		return err
 	}
+	b.zstats = s.loadStats(d, b.n)
+	if b.enc, err = newEncoders(); err != nil {
+		return err
+	}
+	defer b.enc.close()
 
 	roots, missing, err := s.cfg.Roots()
 	if err != nil {
@@ -148,6 +154,9 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 		return err
 	}
 	if err := d.FinishBackup(b.n, time.Now().Format(meta.TimeFormat)); err != nil {
+		return err
+	}
+	if err := b.saveStats(); err != nil {
 		return err
 	}
 	size, err := s.uploadDB(ctx, d, b.n)
@@ -194,6 +203,8 @@ type backup struct {
 	tui     bool
 	hook    func(event string)
 	stats   stats
+	zstats  *compression.Stats // what compressing saved, by class of data
+	enc     *encoders
 
 	prog      *progress
 	live      view      // the counters the display gets copies of
@@ -535,7 +546,7 @@ func (b *backup) record(ctx context.Context, path string, id int64, info os.File
 		b.workSkipped(expected, v.Size)
 	default:
 		before := b.stats
-		parts, err = b.store(ctx, path, b.cfg.Level(path), v.Size)
+		parts, err = b.store(ctx, path, v.Size)
 		b.workRead(expected, b.stats.read-before.read, v.Size)
 		var fe fileError
 		if errors.As(err, &fe) {
@@ -608,9 +619,10 @@ func (b *backup) report(dumpSize int64) {
 	}
 	b.env.printf("Read %s; uploaded %s in %d parts; reused %s in %d parts; %d splits\n",
 		fmtSize(s.read), fmtSize(s.uploaded), s.newParts, fmtSize(s.reused), s.reusedParts, s.splits)
-	if b.live.storedNew > 0 {
-		b.env.printf("New data: %s compressed to %s, %.2fx\n", fmtSize(b.live.plainNew), fmtSize(b.live.storedNew),
-			float64(b.live.plainNew)/float64(b.live.storedNew))
+	if v := &b.live; v.storedNew > 0 {
+		b.env.printf("New data: %s stored as %s, %.2fx: %s as is without trying, %s compressed to %s\n",
+			fmtSize(v.plainNew), fmtSize(v.storedNew), float64(v.plainNew)/float64(v.storedNew),
+			fmtSize(v.plainAsIs), fmtSize(v.plainNew-v.plainAsIs), fmtSize(v.storedNew-v.storedAsIs))
 	}
 	if s.stray > 0 || s.lost > 0 {
 		b.env.printf("Reconciled with the storage: %d stray objects deleted, %d versions lost their parts\n", s.stray, s.lost)

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 var testKey = Key{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32}
@@ -35,16 +37,40 @@ func incompressible(n int, seed uint64) []byte {
 }
 
 // encode writes plains as one part and returns the stored bytes and frames.
+// level is a zstd level, 0 for no compression.
 func encode(t *testing.T, level int, plains [][]byte) ([]byte, []Frame) {
 	t.Helper()
-	var buf bytes.Buffer
-	w, err := NewWriter(&buf, testKey, level)
+	encs := make([]*zstd.Encoder, len(plains))
+	for i := range encs {
+		encs[i] = encoder(t, level)
+	}
+	return encodeWith(t, encs, plains)
+}
+
+// encoder returns an encoder of a zstd level, nil for 0.
+func encoder(t *testing.T, level int) *zstd.Encoder {
+	t.Helper()
+	if level == 0 {
+		return nil
+	}
+	enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.EncoderLevelFromZstd(level)), zstd.WithEncoderConcurrency(1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
+	t.Cleanup(func() { enc.Close() })
+	return enc
+}
+
+// encodeWith writes plains as one part, each with its own encoder.
+func encodeWith(t *testing.T, encs []*zstd.Encoder, plains [][]byte) ([]byte, []Frame) {
+	t.Helper()
+	var buf bytes.Buffer
+	w, err := NewWriter(&buf, testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i, p := range plains {
-		if _, err := w.WriteFrame(p); err != nil {
+		if _, err := w.WriteFrame(p, encs[i]); err != nil {
 			t.Fatalf("frame %d: %v", i, err)
 		}
 	}
@@ -386,21 +412,37 @@ func TestEmptyPart(t *testing.T) {
 	}
 }
 
-func TestLevelValidation(t *testing.T) {
-	for _, level := range []int{-1, 23} {
-		if _, err := NewWriter(io.Discard, testKey, level); err == nil || !strings.Contains(err.Error(), "0..22") {
-			t.Errorf("level %d: expected a range error, got %v", level, err)
+// TestEncoderPerFrame: frames of one part go each with its encoder, or
+// none, and read back the same.
+func TestEncoderPerFrame(t *testing.T) {
+	plains := [][]byte{compressible(100_000, 60), compressible(100_000, 61), compressible(100_000, 62), compressible(100_000, 63)}
+	best, fastest := encoder(t, 11), encoder(t, 1)
+	data, frames := encodeWith(t, []*zstd.Encoder{best, nil, fastest, best}, plains)
+	for i, want := range []bool{true, false, true, true} {
+		if got := frames[i].Flags&FlagCompressed != 0; got != want {
+			t.Errorf("frame %d: compressed %v, want %v", i, got, want)
+		}
+	}
+	if frames[0].BodyLen >= frames[2].BodyLen {
+		t.Errorf("best gave %d bytes, fastest %d: want best smaller on similar data", frames[0].BodyLen, frames[2].BodyLen)
+	}
+	got, _, err := decode(t, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range plains {
+		if !bytes.Equal(got[i], plains[i]) {
+			t.Errorf("frame %d reads back different", i)
 		}
 	}
 }
 
 func TestFrameTooLarge(t *testing.T) {
-	w, err := NewWriter(io.Discard, testKey, 0)
+	w, err := NewWriter(io.Discard, testKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
-	if _, err := w.WriteFrame(make([]byte, MaxPlainLen+1)); err == nil || !strings.Contains(err.Error(), "exceeds the limit") {
+	if _, err := w.WriteFrame(make([]byte, MaxPlainLen+1), nil); err == nil || !strings.Contains(err.Error(), "exceeds the limit") {
 		t.Errorf("expected a limit error, got %v", err)
 	}
 }

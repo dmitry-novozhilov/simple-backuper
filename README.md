@@ -6,7 +6,8 @@ This is the third generation of the tool, a rewrite in Go. The Perl version that
 
 ## What it does
 
-- **Encryption before upload.** Every file is cut into frames, each frame is compressed with zstd and encrypted with AES-256-GCM under a random per-part key. The storage holds ciphertext, keyed hashes and encrypted names. Nothing in the storage reads the content.
+- **Encryption before upload.** Every file is cut into frames, each frame is compressed with zstd and encrypted with AES-256-GCM under a random per-part key.
+- **Compression chosen from the data.** What does not compress, such as video, photos and archives, is stored as is without trying; the rest is compressed at the strongest level. The backups learn which is which by the extension of the files and their first bytes, from what compressing them saved before, so there is nothing to configure. The storage holds ciphertext, keyed hashes and encrypted names. Nothing in the storage reads the content.
 - **The password is the only key.** All the keys are derived from one password. The host that makes backups keeps a public key and a host key: it can write backups and see its own file names, but it cannot read what it uploaded. Restoring needs the password and nothing else, so a lost host is no loss.
 - **Deduplication across files and versions.** Frames are cut by content, so an insert in the middle of a file shifts nothing: unchanged frames are found by their hash and reused. A change inside a large file re-uploads only the changed frames. A part in the storage is split in place when a new version shares only a piece of it, without downloading or re-uploading anything.
 - **Versions by priority.** Every path has a priority from the config. When the storage is over its limit, the least valuable version goes first: the lowest priority, and among equal priorities the oldest and largest. Nothing of priority 50 is deleted while anything of priority 5 remains. Priorities follow the current config: a path you exclude keeps the versions already stored, but they are the first to go when space runs out.
@@ -61,9 +62,6 @@ The config is JSON with comments and trailing commas, by default at `~/.simple-b
     // for the network; several at a time hide that, at up to 256 MB of memory in flight.
     "uploads": 8,
 
-    // zstd level by file extension, 0 stores as is. "default" is for the rest and is 3 if absent.
-    "compression": { "default": 3, "jpg": 0, "jpeg": 0, "mp4": 0, "zip": 0, "gz": 0 },
-
     // What to back up: paths or globs with priorities. A path takes the priority of the longest
     // rule matching it or one of its parents. 0 excludes, and the higher the priority, the later
     // its versions are deleted when space runs out.
@@ -115,7 +113,7 @@ A backup without `--name` is named by its start time. The command prints a summa
 
 ## Progress and interruptions
 
-On a terminal, `backup` keeps a status line on stderr: a bar of the share done with the bytes, speed, time left and the current file written over it. The time left is priced from the whole run, per file and per byte of the files read so far, so a directory of small files does not make it jump. `--tui` shows a full screen instead, its bars as wide as the screen with their figures written over them: the progress and the time left, new data against data already in the storage, the compression achieved overall and by file extension, the space used, how full the uploads have been lately and how fast they go, which tells whether the network or the reading holds the backup back, a map of the file being read showing which of its bytes were found in the storage and where the new ones are on their way (compressing, waiting to upload, uploading, uploaded), and the latest events. A file is reported as stored once all its parts have been uploaded and its version is in the database. `q` on that screen stops the backup. Without a terminal, as under cron, there is neither.
+On a terminal, `backup` keeps a status line on stderr: a bar of the share done with the bytes, speed, time left and the current file written over it. The time left is priced from the whole run, per file and per byte of the files read so far, so a directory of small files does not make it jump. `--tui` shows a full screen instead, its bars as wide as the screen with their figures written over them: the progress and the time left, new data against data already in the storage, the compression achieved overall and by file extension, with whether the extension was compressed or stored as is, the space used, how full the uploads have been lately and how fast they go, which tells whether the network or the reading holds the backup back, a map of the file being read showing which of its bytes were found in the storage and where the new ones are on their way (compressing, waiting to upload, uploading, uploaded), and the latest events. A file is reported as stored once all its parts have been uploaded and its version is in the database. `q` on that screen stops the backup. Without a terminal, as under cron, there is neither.
 
 The time left counts the files expected to be read: those whose status changed since the previous backup started. A first backup expects to read everything.
 
@@ -129,7 +127,7 @@ A request the storage fails, with no answer within a minute or an error such as 
 
 `simple-backuper ls` lists the backups and the top level. `simple-backuper ls /home/me` shows the versions of a path and its entries with their modes, owners, sizes, mtimes and the range of backups holding them. `--backup` narrows it to what one backup held.
 
-`simple-backuper stats` shows, by extension, how the newest versions of the files compress: their number, their size, what their parts take in the storage, the ratio and the level the config gives the extension.
+`simple-backuper stats` shows, by extension, how the newest versions of the files compress: their number, their size, what their parts take in the storage and the ratio, then how much of the extension the backups have measured and what they do with it, compress at best or store as is, and the same for the first bytes of the files.
 
 `simple-backuper check` compares the storage with the database and reports stray objects, lost parts and the versions they make incomplete. `--deep` reads every part and checks it against the database. It needs no keys, so it also works for a replica from any machine. It repairs nothing: the next backup cleans stray objects among the parts and drops the versions whose parts are gone.
 
@@ -192,7 +190,7 @@ Tested against:
 
 ## Coming from the Perl version
 
-The storage format, the database and the keys are new, so an old storage cannot be continued. Keep it for its history and start a new one with `init`; restore from the old one with the last Perl release, `App::SimpleBackuper` 0.2.26 from CPAN. The config is almost the same, apart from the keys: `public_key`, `db` and `compression_level` are gone, `compression` and `s3` are new, and SFTP storages have to move to S3 or a directory.
+The storage format, the database and the keys are new, so an old storage cannot be continued. Keep it for its history and start a new one with `init`; restore from the old one with the last Perl release, `App::SimpleBackuper` 0.2.26 from CPAN. The config is almost the same, apart from the keys: `public_key`, `db`, `compression_level` and `compression` are gone, `s3` is new, and SFTP storages have to move to S3 or a directory. A `compression` section left in the config is ignored with a warning.
 
 ## License
 

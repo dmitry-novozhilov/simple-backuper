@@ -33,6 +33,7 @@ type site struct {
 	storage string     // a directory, or s3://bucket/prefix with s3 set
 	s3      *config.S3 // how to reach the S3 server, nil for a directory
 	out     bytes.Buffer
+	zmin    int64 // Env.zmin of the commands
 }
 
 func newSite(t *testing.T) *site {
@@ -100,6 +101,7 @@ func (s *site) env(cfg string, passwords ...string) *Env {
 		ConfigPath: cfg,
 		Stdout:     &s.out,
 		KDF:        cheapKDF,
+		zmin:       s.zmin,
 		Password: func(prompt string) ([]byte, error) {
 			if len(passwords) == 0 {
 				s.t.Fatalf("unexpected password prompt %q", prompt)

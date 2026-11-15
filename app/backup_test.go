@@ -54,7 +54,6 @@ func backupSite(t *testing.T, s *site) *bsite {
 	text := `{
     ` + s.storageJSON() + `
     "space_limit": "",
-    "compression": {"default": 3, "bin": 0},
     "files": {"` + bs.data + `": 5, "` + bs.data + `/skip": 0, "` + bs.data + `/skip/keep": 7, "` + bs.data + `/*.hi": 9},
 }
 `
@@ -88,7 +87,7 @@ func (bs *bsite) setLimit(limit int64) {
 func (bs *bsite) backup(opts BackupOptions) (string, error) {
 	bs.out.Reset()
 	bs.errs.Reset()
-	err := Backup(context.Background(), &Env{ConfigPath: bs.cfg, Stdout: &bs.out, Stderr: &bs.errs}, opts)
+	err := Backup(context.Background(), &Env{ConfigPath: bs.cfg, Stdout: &bs.out, Stderr: &bs.errs, zmin: bs.zmin}, opts)
 	return bs.out.String(), err
 }
 

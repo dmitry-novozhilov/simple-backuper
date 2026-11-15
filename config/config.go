@@ -37,16 +37,16 @@ type replica struct {
 
 // file is the shape of the JSON.
 type file struct {
-	Storage     string         `json:"storage"`
-	S3          S3             `json:"s3"`
-	SpaceLimit  string         `json:"space_limit"`
-	Uploads     *int           `json:"uploads"`
-	Compression map[string]int `json:"compression"`
-	Files       map[string]int `json:"files"`
-	Replica     replica        `json:"replica"`
-	EncPub      string         `json:"enc_pub"`
-	SignSeed    string         `json:"sign_seed"`
-	HK          string         `json:"hk"`
+	Storage     string          `json:"storage"`
+	S3          S3              `json:"s3"`
+	SpaceLimit  string          `json:"space_limit"`
+	Uploads     *int            `json:"uploads"`
+	Compression json.RawMessage `json:"compression"` // gone: see Config.Warnings
+	Files       map[string]int  `json:"files"`
+	Replica     replica         `json:"replica"`
+	EncPub      string          `json:"enc_pub"`
+	SignSeed    string          `json:"sign_seed"`
+	HK          string          `json:"hk"`
 }
 
 // Replica is the destination of replicate.
@@ -67,16 +67,17 @@ type Config struct {
 	Path       string
 	Storage    string // as written: s3://bucket/prefix or a directory
 	S3         S3
-	SpaceLimit int64          // bytes, 0 for no limit
-	Uploads    int            // new parts going up to the storage at once
-	Default    int            // compression level for extensions not in Levels
-	Levels     map[string]int // compression level by extension, lower case, no dot
-	Rules      []Rule         // longest pattern first
+	SpaceLimit int64  // bytes, 0 for no limit
+	Uploads    int    // new parts going up to the storage at once
+	Rules      []Rule // longest pattern first
 	Replica    Replica
 	HasKeys    bool // EncPub, SignSeed and HK are set
 	EncPub     [32]byte
 	SignSeed   [32]byte
 	HK         [32]byte
+	// Warnings are about the config, for the commands to print: fields
+	// that are no longer used.
+	Warnings []string
 }
 
 // DefaultUploads is how many new parts go up at once when the config does
@@ -106,7 +107,7 @@ func Load(path string) (*Config, error) {
 	if err := dec.Decode(&f); err != nil {
 		return nil, fmt.Errorf("config %s: %w", path, err)
 	}
-	c := &Config{Path: path, Storage: f.Storage, S3: f.S3, Uploads: DefaultUploads, Default: 3, Levels: map[string]int{}}
+	c := &Config{Path: path, Storage: f.Storage, S3: f.S3, Uploads: DefaultUploads}
 	if f.Storage == "" {
 		return nil, fmt.Errorf("config %s: storage is not set", path)
 	}
@@ -126,15 +127,9 @@ func Load(path string) (*Config, error) {
 	if c.Replica.SpaceLimit, err = ParseSize(f.Replica.SpaceLimit); err != nil {
 		return nil, fmt.Errorf("config %s: replica.space_limit: %w", path, err)
 	}
-	for ext, level := range f.Compression {
-		if level < 0 || level > 22 {
-			return nil, fmt.Errorf("config %s: compression level %d for %q, want 0..22", path, level, ext)
-		}
-		if ext == "default" {
-			c.Default = level
-		} else {
-			c.Levels[strings.ToLower(strings.TrimPrefix(ext, "."))] = level
-		}
+	if f.Compression != nil {
+		// Not an error: a backup run by cron should not stop on it.
+		c.Warnings = append(c.Warnings, fmt.Sprintf("config %s: the compression section is no longer used, the compression is chosen from the data; remove it", path))
 	}
 	for pattern, priority := range f.Files {
 		if priority < 0 {
@@ -234,25 +229,6 @@ func ParseSize(s string) (int64, error) {
 		return 0, fmt.Errorf("size %q: want a number with an optional K, M, G or T", s)
 	}
 	return n * mult, nil
-}
-
-// Ext is the extension of a file, lower case and without the dot. A
-// dotfile such as ".bashrc" has none.
-func Ext(path string) string {
-	base := filepath.Base(path)
-	ext := filepath.Ext(base)
-	if ext == base {
-		return ""
-	}
-	return strings.ToLower(strings.TrimPrefix(ext, "."))
-}
-
-// Level is the compression level for a file, by its extension.
-func (c *Config) Level(path string) int {
-	if level, ok := c.Levels[Ext(path)]; ok {
-		return level
-	}
-	return c.Default
 }
 
 // Priority is the priority of a path: that of the longest rule whose

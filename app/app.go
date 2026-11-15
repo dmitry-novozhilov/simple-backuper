@@ -31,6 +31,7 @@ type Env struct {
 	CDC cdc.Params
 
 	wrap func(storage.Backend) storage.Backend // tests: stands between the command and the storage
+	zmin int64                                 // tests: the plaintext a compression class needs measured, compression.MinMeasured if 0
 }
 
 func (e *Env) out() io.Writer {
@@ -67,9 +68,21 @@ func (e *Env) password(prompt string) ([]byte, error) {
 	return p, nil
 }
 
+// loadConfig loads the config and prints its warnings.
+func loadConfig(env *Env) (*config.Config, error) {
+	cfg, err := config.Load(env.ConfigPath)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range cfg.Warnings {
+		env.errorf("%s\n", w)
+	}
+	return cfg, nil
+}
+
 // open loads the config and opens the storage it names.
 func open(env *Env) (*config.Config, storage.Backend, error) {
-	cfg, err := config.Load(env.ConfigPath)
+	cfg, err := loadConfig(env)
 	if err != nil {
 		return nil, nil, err
 	}

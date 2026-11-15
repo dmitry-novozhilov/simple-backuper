@@ -89,6 +89,9 @@ func (b *backup) checkpoint(ctx context.Context) error {
 	if err := b.d.RecountGroupSeq(b.n); err != nil {
 		return err
 	}
+	if err := b.saveStats(); err != nil {
+		return err
+	}
 	size, err := b.uploadDB(ctx, b.d, b.n)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -153,6 +156,9 @@ func (b *backup) abort(ctx context.Context, cause error) error {
 // it for the next backup on this host, which continues from it: see
 // unsavedName. Every upload has come back by now, so it is complete.
 func (b *backup) keepUnsaved(cause error) error {
+	if err := b.saveStats(); err != nil {
+		b.env.errorf("keep the compression statistics: %v\n", err)
+	}
 	err := b.d.Close()
 	if err == nil {
 		err = b.keepWork(unsavedName(b.saved, b.metaRaw))

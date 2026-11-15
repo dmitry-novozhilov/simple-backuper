@@ -11,7 +11,7 @@ import (
 // keys from the password, verifies the signature, unseals the host key
 // and adds the keys to the config.
 func Connect(ctx context.Context, env *Env) error {
-	cfg, err := config.Load(env.ConfigPath)
+	cfg, err := loadConfig(env)
 	if err != nil {
 		return err
 	}

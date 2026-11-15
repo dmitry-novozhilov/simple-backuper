@@ -217,3 +217,29 @@ func TestRekeySalt(t *testing.T) {
 		t.Error("the salt does not depend on the old salt and the host key")
 	}
 }
+
+func TestBlobs(t *testing.T) {
+	hk := NewHostKey()
+	plain := []byte("compression statistics")
+	a, b := hk.SealBlob("stats", plain), hk.SealBlob("stats", plain)
+	if bytes.Equal(a, b) || len(a) != len(plain)+NameOverhead {
+		t.Errorf("sealed twice: %x and %x; want different nonces and %d bytes", a, b, len(plain)+NameOverhead)
+	}
+	got, err := HostKeyFrom(hk.Bytes()).OpenBlob("stats", a)
+	if err != nil || !bytes.Equal(got, plain) {
+		t.Fatalf("OpenBlob = %q, %v", got, err)
+	}
+	if _, err := hk.OpenBlob("other", a); err == nil || !strings.Contains(err.Error(), "blob other of") {
+		t.Errorf("another name: %v", err)
+	}
+	if _, err := NewHostKey().OpenBlob("stats", a); err == nil {
+		t.Error("another host key opened the blob")
+	}
+	if _, err := hk.OpenBlob("stats", a[:NameOverhead-1]); err == nil || !strings.Contains(err.Error(), "shorter") {
+		t.Errorf("short blob: %v", err)
+	}
+	// The names key is not the blobs key.
+	if _, err := hk.DecryptName([]byte("stats"), a); err == nil {
+		t.Error("a blob decrypts as a name")
+	}
+}

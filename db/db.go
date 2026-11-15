@@ -22,8 +22,8 @@ import (
 	_ "modernc.org/sqlite" // database/sql driver "sqlite"
 )
 
-// schemaVersion is kept in PRAGMA user_version.
-const schemaVersion = 1
+// schemaVersion is kept in PRAGMA user_version. Version 2 added blobs.
+const schemaVersion = 2
 
 const schema = `
 CREATE TABLE backups(
@@ -68,6 +68,15 @@ CREATE TABLE parts(
 	frames     BLOB NOT NULL,              -- packed Frame records
 	group_seq  INTEGER NOT NULL DEFAULT 0  -- see RecountGroupSeq, 0 until the first recount
 ) WITHOUT ROWID;
+` + blobsSchema
+
+// blobsSchema holds what the host keeps for itself, encrypted by it, such
+// as the compression statistics.
+const blobsSchema = `
+CREATE TABLE blobs(
+	name  TEXT PRIMARY KEY,
+	value BLOB NOT NULL
+);
 `
 
 // DB is an open database. Use it from one goroutine at a time.
@@ -111,6 +120,11 @@ func Open(path string) (*DB, error) {
 	}
 	switch v {
 	case schemaVersion:
+	case 1:
+		if _, err := s.Exec(blobsSchema + fmt.Sprintf("PRAGMA user_version = %d;", schemaVersion)); err != nil {
+			s.Close()
+			return nil, fmt.Errorf("db: upgrade the schema of %s from 1 to %d: %w", path, schemaVersion, err)
+		}
 	case 0:
 		if _, err := s.Exec(schema + fmt.Sprintf("PRAGMA user_version = %d;", schemaVersion)); err != nil {
 			s.Close()
@@ -722,4 +736,27 @@ GROUP BY v.id`)
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// Blobs
+
+// Blob returns the blob of a name, and false when there is none.
+func (d *DB) Blob(name string) ([]byte, bool, error) {
+	var value []byte
+	err := d.sql.QueryRow("SELECT value FROM blobs WHERE name = ?", name).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("db: blob %s: %w", name, err)
+	}
+	return value, true, nil
+}
+
+// SetBlob stores the blob of a name, replacing what was there.
+func (d *DB) SetBlob(name string, value []byte) error {
+	if _, err := d.sql.Exec("INSERT OR REPLACE INTO blobs(name, value) VALUES (?, ?)", name, value); err != nil {
+		return fmt.Errorf("db: set blob %s of %d bytes: %w", name, len(value), err)
+	}
+	return nil
 }

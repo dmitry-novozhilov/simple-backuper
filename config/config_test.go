@@ -17,7 +17,6 @@ const sample = `{
     // Where the backups go.
     "storage": "~/store",
     "space_limit": "100G",
-    "compression": { "default": 5, "JPG": 0, ".mp4": 0, },
     "files": {
         "~":                         5,
         "~/.gnupg":                  50,
@@ -51,13 +50,8 @@ func TestLoad(t *testing.T) {
 	if c.Storage != "~/store" || c.SpaceLimit != 100e9 || c.HasKeys || c.Uploads != DefaultUploads {
 		t.Errorf("loaded %+v", c)
 	}
-	if c.Default != 5 || !reflect.DeepEqual(c.Levels, map[string]int{"jpg": 0, "mp4": 0}) {
-		t.Errorf("compression: default %d, levels %v", c.Default, c.Levels)
-	}
-	for file, want := range map[string]int{"a.txt": 5, "x/photo.JPG": 0, "clip.mp4": 0, "noext": 5, ".jpg": 5} {
-		if got := c.Level(file); got != want {
-			t.Errorf("Level(%s) = %d, want %d", file, got, want)
-		}
+	if len(c.Warnings) != 0 {
+		t.Errorf("warnings: %q", c.Warnings)
 	}
 	if len(c.Rules) != 6 || c.Rules[0].Pattern != filepath.Join(home, ".mozilla/firefox/*/Cache") || c.Rules[5].Pattern != home {
 		t.Errorf("rules: %+v", c.Rules)
@@ -103,7 +97,6 @@ func TestLoadErrors(t *testing.T) {
 		{`{"storag": "/s"}`, `unknown field "storag"`},
 		{`{"space_limit": "1G"}`, "storage is not set"},
 		{`{"storage": "/s", "space_limit": "100X"}`, `size "100X"`},
-		{`{"storage": "/s", "compression": {"zip": 23}}`, `level 23 for "zip"`},
 		{`{"storage": "/s", "uploads": 0}`, "uploads 0, want 1 or more"},
 		{`{"storage": "/s", "uploads": "4"}`, "uploads"},
 		{`{"storage": "/s", "files": {"/x": -1}}`, `priority -1 for "/x"`},
@@ -282,5 +275,18 @@ func TestReplica(t *testing.T) {
 	}
 	if st, err := OpenStorageSpec("s3://b/p", S3{}); err == nil || !strings.Contains(err.Error(), "no credentials") {
 		t.Errorf("OpenStorageSpec without credentials: %v, %v", st, err)
+	}
+}
+
+// TestObsoleteCompression: the compression section of older configs is
+// a warning, not an error.
+func TestObsoleteCompression(t *testing.T) {
+	path, _ := write(t, `{"storage": "/s", "compression": {"default": 8, "jpg": 0}}`)
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Warnings) != 1 || !strings.Contains(c.Warnings[0], "config "+path+": the compression section is no longer used") {
+		t.Errorf("warnings: %q", c.Warnings)
 	}
 }

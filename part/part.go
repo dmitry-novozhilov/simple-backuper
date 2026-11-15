@@ -129,45 +129,33 @@ func Offset(frames []Frame, k int) (int64, error) {
 type Writer struct {
 	w      io.Writer
 	aead   cipher.AEAD
-	enc    *zstd.Encoder // nil when compression is off
 	seq    uint32
 	frames []Frame
 	zbuf   []byte
 	out    []byte
 }
 
-// NewWriter returns a Writer encrypting with key. level is a zstd level, 1 to
-// 22; 0 stores frames uncompressed (libzstd treats 0 as "default", hence the
-// explicit meaning here).
-func NewWriter(w io.Writer, key Key, level int) (*Writer, error) {
+// NewWriter returns a Writer encrypting with key.
+func NewWriter(w io.Writer, key Key) (*Writer, error) {
 	aead, err := newAEAD(key)
 	if err != nil {
 		return nil, err
 	}
-	pw := &Writer{w: w, aead: aead}
-	if level != 0 {
-		if level < 0 || level > 22 {
-			return nil, fmt.Errorf("part: zstd level %d is outside 0..22", level)
-		}
-		pw.enc, err = zstd.NewWriter(nil,
-			zstd.WithEncoderLevel(zstd.EncoderLevelFromZstd(level)),
-			zstd.WithEncoderConcurrency(1))
-		if err != nil {
-			return nil, err
-		}
-	}
-	return pw, nil
+	return &Writer{w: w, aead: aead}, nil
 }
 
-// WriteFrame compresses, encrypts and writes one frame. A frame that does not
-// shrink under compression is stored raw.
-func (pw *Writer) WriteFrame(plain []byte) (Frame, error) {
+// WriteFrame compresses plain with enc, encrypts and writes it as one
+// frame. A nil enc stores the frame raw, and so does a frame that does not
+// shrink under compression. The encoder is the caller's: one per level
+// serves every part, as creating one costs more than compressing a small
+// file.
+func (pw *Writer) WriteFrame(plain []byte, enc *zstd.Encoder) (Frame, error) {
 	if len(plain) > MaxPlainLen {
 		return Frame{}, fmt.Errorf("part: frame seq %d: plaintext of %d bytes exceeds the limit of %d", pw.seq, len(plain), MaxPlainLen)
 	}
 	body, flags := plain, uint32(0)
-	if pw.enc != nil && len(plain) > 0 {
-		pw.zbuf = pw.enc.EncodeAll(plain, pw.zbuf[:0])
+	if enc != nil && len(plain) > 0 {
+		pw.zbuf = enc.EncodeAll(plain, pw.zbuf[:0])
 		if len(pw.zbuf) < len(plain) {
 			body, flags = pw.zbuf, FlagCompressed
 		}
@@ -188,14 +176,6 @@ func (pw *Writer) WriteFrame(plain []byte) (Frame, error) {
 
 // Frames returns the frames written so far.
 func (pw *Writer) Frames() []Frame { return pw.frames }
-
-// Close releases the compressor. The underlying io.Writer is not closed.
-func (pw *Writer) Close() error {
-	if pw.enc != nil {
-		return pw.enc.Close()
-	}
-	return nil
-}
 
 // readRaw reads one frame as stored, header and body, without decrypting.
 // *buf is reused and grown as needed. Returns io.EOF when r is exhausted

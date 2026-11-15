@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -23,7 +24,7 @@ func sampleScreen() screen {
 		plainNew: 300 << 20, storedNew: 100 << 20, plainOld: 200 << 20,
 		spaceUsed: 60e9, spaceLimit: 100e9, deletedVersions: 2, deletedBytes: 1e9,
 		checkpoints: 1, lastCheckpoint: now.Add(-3 * time.Minute), checkpointSize: 4e6, nextCheckpoint: now.Add(7 * time.Minute),
-		exts: map[string]extStat{"txt": {3, 200 << 20, 40 << 20}, "mkv": {1, 100 << 20, 60 << 20}, "": {1, 0, 0}}}
+		exts: map[string]extStat{"txt": {3, 200 << 20, 40 << 20, 0}, "mkv": {1, 100 << 20, 100<<20 + 1024, 100 << 20}, "": {1, 0, 0, 0}}}
 	v.stats.unchanged, v.stats.added, v.stats.failed = 1000, 150, 2
 	// 0.01 s a file and 0.1 s a MiB; 1197 other paths in 119.7 s, so
 	// 0.1 s each. Left: 200 files, 500 MiB and 1000 other paths, 152 s.
@@ -124,6 +125,12 @@ func TestRenderTUI(t *testing.T) {
 	}
 	if strings.Contains(all, "(none)") {
 		t.Errorf("an extension without new data is listed:\n%s", all)
+	}
+	// How each extension was stored: compressed at best, or as is.
+	for _, want := range []*regexp.Regexp{regexp.MustCompile(`\.txt +209\.7 MB → +41\.9 MB +best `), regexp.MustCompile(`\.mkv +104\.9 MB → +104\.9 MB +as is `)} {
+		if !want.MatchString(all) {
+			t.Errorf("screen lacks %s:\n%s", want, all)
+		}
 	}
 	if !strings.HasPrefix(text[len(text)-1], "q:") {
 		t.Errorf("last line %q, want the keys", text[len(text)-1])
@@ -306,11 +313,14 @@ func TestReadAccounting(t *testing.T) {
 	if f := b.live.fit; f.n != 1 || f.sx != 1150 || f.sy <= 0 {
 		t.Errorf("the file read is not in the fit: %+v", f)
 	}
-	b.newData("txt", 100, 40)
-	b.newData("txt", 100, 60)
+	b.newData("txt", 100, 40, false)
+	b.newData("txt", 100, 132, true)
 	b.newFile("txt")
-	if e := b.live.exts["txt"]; e.files != 1 || e.plain != 200 || e.stored != 100 || b.live.plainNew != 200 {
+	if e := b.live.exts["txt"]; e.files != 1 || e.plain != 200 || e.stored != 172 || e.asIs != 100 || b.live.plainNew != 200 {
 		t.Errorf("extension stats %+v", e)
+	}
+	if v := b.live; v.plainAsIs != 100 || v.storedAsIs != 132 || v.storedNew != 172 {
+		t.Errorf("as is: %d of plaintext as %d, of %d stored", v.plainAsIs, v.storedAsIs, v.storedNew)
 	}
 }
 

@@ -196,6 +196,7 @@ type HostKey struct {
 	nonce []byte
 	gear  [32]byte
 	names cipher.AEAD
+	blobs cipher.AEAD
 }
 
 // NewHostKey returns a fresh random host key.
@@ -209,14 +210,21 @@ func NewHostKey() *HostKey {
 func HostKeyFrom(raw [32]byte) *HostKey {
 	h := &HostKey{raw: raw, mac: expand(raw[:], "mac"), nonce: expand(raw[:], "names-nonce")}
 	copy(h.gear[:], expand(raw[:], "gear"))
-	block, err := aes.NewCipher(expand(raw[:], "names"))
+	h.names = newGCM(expand(raw[:], "names"))
+	h.blobs = newGCM(expand(raw[:], "blobs"))
+	return h
+}
+
+func newGCM(key []byte) cipher.AEAD {
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		panic(err) // the key length is constant
 	}
-	if h.names, err = cipher.NewGCM(block); err != nil {
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
 		panic(err)
 	}
-	return h
+	return aead
 }
 
 // Bytes returns the key itself, for the config and for sealing.
@@ -270,6 +278,28 @@ func (h *HostKey) DecryptName(ctx, encrypted []byte) ([]byte, error) {
 	plain, err := h.names.Open(nil, encrypted[:nameNonceLen], encrypted[nameNonceLen:], ctx)
 	if err != nil {
 		return nil, fmt.Errorf("crypt: encrypted name of %d bytes in context %x: wrong host key, context or corrupt data", len(encrypted), ctx)
+	}
+	return plain, nil
+}
+
+// SealBlob encrypts a blob the host keeps in the database, such as the
+// compression statistics: AES-256-GCM under a key of its own with a random
+// nonce, bound to the name of the blob. The result is NameOverhead bytes
+// longer than the plaintext.
+func (h *HostKey) SealBlob(name string, plain []byte) []byte {
+	nonce := make([]byte, nameNonceLen, nameNonceLen+len(plain)+gcmTagLen)
+	rand.Read(nonce)
+	return h.blobs.Seal(nonce, nonce, plain, []byte(name))
+}
+
+// OpenBlob reverses SealBlob under the same name.
+func (h *HostKey) OpenBlob(name string, sealed []byte) ([]byte, error) {
+	if len(sealed) < NameOverhead {
+		return nil, fmt.Errorf("crypt: blob %s of %d bytes is shorter than nonce and tag, %d", name, len(sealed), NameOverhead)
+	}
+	plain, err := h.blobs.Open(nil, sealed[:nameNonceLen], sealed[nameNonceLen:], []byte(name))
+	if err != nil {
+		return nil, fmt.Errorf("crypt: blob %s of %d bytes: wrong host key, name or corrupt data", name, len(sealed))
 	}
 	return plain, nil
 }

@@ -497,3 +497,59 @@ func TestDumpLoad(t *testing.T) {
 		t.Error("load of garbage succeeded")
 	}
 }
+
+func TestBlobs(t *testing.T) {
+	d := open(t)
+	if v, ok, err := d.Blob("stats"); err != nil || ok || v != nil {
+		t.Fatalf("missing blob: %q, %v, %v", v, ok, err)
+	}
+	for _, value := range []string{"first", "second"} {
+		if err := d.SetBlob("stats", []byte(value)); err != nil {
+			t.Fatal(err)
+		}
+		if v, ok, err := d.Blob("stats"); err != nil || !ok || string(v) != value {
+			t.Errorf("blob after setting %q: %q, %v, %v", value, v, ok, err)
+		}
+	}
+	var buf bytes.Buffer
+	if err := d.Dump(&buf); err != nil {
+		t.Fatal(err)
+	}
+	d2, err := Load(&buf, filepath.Join(t.TempDir(), "loaded.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d2.Close()
+	if v, ok, err := d2.Blob("stats"); err != nil || !ok || string(v) != "second" {
+		t.Errorf("blob after dump and load: %q, %v, %v", v, ok, err)
+	}
+}
+
+// TestUpgradeFrom1: a database of schema 1, without blobs, gets the table
+// and keeps its rows.
+func TestUpgradeFrom1(t *testing.T) {
+	d := open(t)
+	n, err := d.AddBackup("old", ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.sql.Exec("DROP TABLE blobs; PRAGMA user_version = 1"); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	d2, err := Open(d.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d2.Close()
+	var v int
+	if err := d2.sql.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != 2 {
+		t.Errorf("user_version %d, %v; want 2", v, err)
+	}
+	if bs, err := d2.Backups(); err != nil || len(bs) != 1 || bs[0].N != n {
+		t.Errorf("backups after the upgrade: %+v, %v", bs, err)
+	}
+	if err := d2.SetBlob("stats", []byte("x")); err != nil {
+		t.Errorf("set a blob after the upgrade: %v", err)
+	}
+}

@@ -17,7 +17,7 @@ import (
 func (bs *bsite) backupCtx(ctx context.Context, opts BackupOptions) (string, error) {
 	bs.out.Reset()
 	bs.errs.Reset()
-	err := Backup(ctx, &Env{ConfigPath: bs.cfg, Stdout: &bs.out, Stderr: &bs.errs}, opts)
+	err := Backup(ctx, &Env{ConfigPath: bs.cfg, Stdout: &bs.out, Stderr: &bs.errs, zmin: bs.zmin}, opts)
 	return bs.out.String(), err
 }
 

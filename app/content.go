@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/dmitry-novozhilov/simple-backuper/config"
+	"github.com/dmitry-novozhilov/simple-backuper/compression"
 	"github.com/dmitry-novozhilov/simple-backuper/crypt"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
@@ -61,17 +61,17 @@ func (e fileError) Unwrap() error { return e.err }
 // store reads a regular file and returns the ids of the parts holding
 // it: stored frames are reused where their MACs match, the rest become
 // new parts.
-func (b *backup) store(ctx context.Context, path string, level int, size int64) ([][32]byte, error) {
+func (b *backup) store(ctx context.Context, path string, size int64) ([][32]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fileError{err}
 	}
 	defer f.Close()
-	ext := config.Ext(path)
+	ext := compression.Ext(path)
 	b.readStart(path, size)
 	defer b.readEnd()
 	b.newFile(ext)
-	fw := &fileWriter{b: b, level: level, ext: ext}
+	fw := &fileWriter{b: b, ext: ext}
 	rd := b.chunker.NewReader(f)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -85,6 +85,10 @@ func (b *backup) store(ctx context.Context, path string, level int, size int64) 
 			return nil, fileError{err}
 		}
 		b.stats.read += int64(len(frame))
+		if fw.sig == "" {
+			// The class of the file, by its first frame.
+			fw.sig = compression.Signature(frame)
+		}
 		mac := b.hk.MAC(frame)
 		reused, err := fw.reuse(ctx, mac)
 		if err == nil && !reused {
@@ -105,11 +109,10 @@ func (b *backup) store(ctx context.Context, path string, level int, size int64) 
 // a frame is written and cur is flushed before a run starts, so the
 // deletions that a flush may trigger never touch a part the run needs.
 type fileWriter struct {
-	b     *backup
-	level int
-	ext   string     // of the file, for the compression statistics
-	out   [][32]byte // the parts of the file so far
-	run   struct {   // pending matched frames: start..start+n of p
+	b        *backup
+	ext, sig string     // the class of the file's data, see compression
+	out      [][32]byte // the parts of the file so far
+	run      struct {   // pending matched frames: start..start+n of p
 		p        db.Part
 		start, n uint32
 	}
@@ -169,27 +172,28 @@ func (fw *fileWriter) write(ctx context.Context, frame []byte, mac [16]byte) err
 	if fw.cur == nil {
 		fw.key = crypt.RandomKey()
 		fw.buf = fw.b.up.buffer()
-		w, err := part.NewWriter(fw.buf, fw.key, fw.level)
+		w, err := part.NewWriter(fw.buf, fw.key)
 		if err != nil {
 			return err
 		}
 		fw.cur = w
 	}
-	f, err := fw.cur.WriteFrame(frame)
+	enc := fw.b.enc.of(fw.b.zstats.Choose(fw.ext, fw.sig))
+	f, err := fw.cur.WriteFrame(frame, enc)
 	if err != nil {
 		return err
 	}
+	if enc != nil {
+		fw.b.zstats.Add(fw.ext, fw.sig, int64(len(frame)), int64(f.BodyLen-part.TagLen))
+	}
 	fw.frames = append(fw.frames, db.Frame{MAC: mac, CipherHash: f.CipherHash, BodyLen: f.BodyLen})
-	fw.b.newData(fw.ext, int64(len(frame)), f.Len())
+	fw.b.newData(fw.ext, int64(len(frame)), f.Len(), enc == nil)
 	return nil
 }
 
 // flush sends the pending new part up in the background. Its frames are
 // in the index at once; the database gets it when it lands, see uploads.
 func (fw *fileWriter) flush(ctx context.Context) error {
-	if err := fw.cur.Close(); err != nil {
-		return err
-	}
 	b := fw.b
 	p := db.NewPart(crypt.Seal(b.cfg.EncPub, fw.key[:]), fw.frames)
 	b.partQueued()

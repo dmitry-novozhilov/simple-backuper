@@ -643,7 +643,15 @@ func renderTUI(s screen, w, h int) []tline {
 			if e.ext == "" {
 				name = "(none)"
 			}
-			l = tline{{plain, fmt.Sprintf("  %-9s %9s → %9s  ", shorten(name, 9), fmtSize(e.plain), fmtSize(e.stored))}}
+			how := "best" // what the class chosen for its frames was
+			switch e.asIs {
+			case 0:
+			case e.plain:
+				how = "as is"
+			default:
+				how = "mixed"
+			}
+			l = tline{{plain, fmt.Sprintf("  %-9s %9s → %9s  %-5s  ", shorten(name, 9), fmtSize(e.plain), fmtSize(e.stored), how)}}
 			l = append(l, progressBar(16, 1-float64(e.stored)/float64(max(e.plain, 1)), green).draw(fmt.Sprintf("%.2f×", float64(e.plain)/float64(max(e.stored, 1))))...)
 			l.add(dim, " %d files", e.files)
 			add(l)
