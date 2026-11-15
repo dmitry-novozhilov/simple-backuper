@@ -110,11 +110,12 @@ func TestCompressionByClass(t *testing.T) {
 	}
 	zs := bs.zstatsOf(1)
 	sigR := compression.Signature(randomBytes(30, 600<<10))
-	// Measured up to the threshold, then the probes: 1 frame in 32.
-	if c := zs.Class(compression.Pair, "dat", sigR); c == nil || c.Plain < bs.zmin || c.Plain > bs.zmin+3*32<<10 || c.Worth() {
+	// Measured up to the threshold at least: the read-ahead chooses
+	// before the frames compressing at the time are measured.
+	if c := zs.Class(compression.Pair, "dat", sigR); c == nil || c.Plain < bs.zmin || c.Worth() {
 		t.Errorf("r1.dat measured as %+v", c)
 	}
-	if c := zs.Class(compression.Sig, "", "ffd8ffe0"); c == nil || c.Plain < bs.zmin || c.Plain > bs.zmin+3*32<<10 || c.Worth() {
+	if c := zs.Class(compression.Sig, "", "ffd8ffe0"); c == nil || c.Plain < bs.zmin || c.Worth() {
 		t.Errorf("JPEG measured as %+v", c)
 	}
 	if c := zs.Class(compression.Extension, "txt", ""); c == nil || c.Plain != 600<<10 || !c.Worth() {

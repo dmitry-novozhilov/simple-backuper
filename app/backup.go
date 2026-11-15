@@ -91,7 +91,7 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 			d.Close()
 		}
 	}()
-	b := &backup{session: s, d: d, dict: dict{}, owners: newOwners(s.hk), visited: map[string]bool{},
+	b := &backup{session: s, d: d, dict: newDict(), owners: newOwners(s.hk), visited: map[string]bool{},
 		verbose: opts.Verbose, tui: opts.TUI, hook: opts.hook, prog: prog, live: start, checkpointBase: opts.checkpointEvery}
 	b.up = newUploads(b, s.cfg.Uploads)
 	prog.setUploads(b.up.gauge)
@@ -122,10 +122,12 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 		return err
 	}
 	b.zstats = s.loadStats(d, b.n)
-	if b.enc, err = newEncoders(); err != nil {
+	if b.enc, err = newEncoders(compressWorkers); err != nil {
 		return err
 	}
 	defer b.enc.close()
+	b.pre = newPrefetch(ctx, b, compressWorkers)
+	defer b.pre.close()
 
 	roots, missing, err := s.cfg.Roots()
 	if err != nil {
@@ -194,7 +196,7 @@ type backup struct {
 	resumed bool      // continues a backup an earlier run left unfinished
 	cutoff  time.Time // start of the previous finished backup, see expectRead
 	chunker *cdc.Chunker
-	dict    dict
+	dict    *dict
 	space   *space
 	up      *uploads
 	owners  *owners
@@ -205,6 +207,7 @@ type backup struct {
 	stats   stats
 	zstats  *compression.Stats // what compressing saved, by class of data
 	enc     *encoders
+	pre     *prefetch
 
 	prog      *progress
 	live      view      // the counters the display gets copies of
@@ -478,10 +481,16 @@ func (b *backup) visit(ctx context.Context, path string, parentID int64) error {
 	if err != nil {
 		b.fail(path, err) // what was read before the error is walked
 	}
-	for _, e := range entries {
-		if err := b.visit(ctx, filepath.Join(path, e.Name()), id); err != nil {
+	announced := 0 // where the run of files told to the read-ahead ends
+	for i, e := range entries {
+		if i >= announced {
+			announced = b.announceRun(path, id, entries, i)
+		}
+		child := filepath.Join(path, e.Name())
+		if err := b.visit(ctx, child, id); err != nil {
 			return err
 		}
+		b.pre.pass(child)
 	}
 	return nil
 }

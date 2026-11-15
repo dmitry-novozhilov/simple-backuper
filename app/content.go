@@ -5,7 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
+	"sync"
 
 	"github.com/dmitry-novozhilov/simple-backuper/compression"
 	"github.com/dmitry-novozhilov/simple-backuper/crypt"
@@ -26,19 +26,36 @@ type frameLoc struct {
 }
 
 // dict maps the MAC of every stored frame to its place: the dedup index,
-// built from parts.frames when the database is loaded.
-type dict map[[16]byte]frameLoc
+// built from parts.frames when the database is loaded. The walk changes
+// it; the read-ahead looks into it too, see prefetch.
+type dict struct {
+	mu sync.RWMutex
+	m  map[[16]byte]frameLoc
+}
 
-func (dc dict) add(p *db.Part) {
+func newDict() *dict { return &dict{m: map[[16]byte]frameLoc{}} }
+
+func (dc *dict) get(mac [16]byte) (frameLoc, bool) {
+	dc.mu.RLock()
+	defer dc.mu.RUnlock()
+	loc, ok := dc.m[mac]
+	return loc, ok
+}
+
+func (dc *dict) add(p *db.Part) {
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
 	for i, f := range p.Frames {
-		dc[f.MAC] = frameLoc{p.ID, uint32(i)}
+		dc.m[f.MAC] = frameLoc{p.ID, uint32(i)}
 	}
 }
 
-func (dc dict) remove(p *db.Part) {
+func (dc *dict) remove(p *db.Part) {
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
 	for _, f := range p.Frames {
-		if loc, ok := dc[f.MAC]; ok && loc.part == p.ID {
-			delete(dc, f.MAC)
+		if loc, ok := dc.m[f.MAC]; ok && loc.part == p.ID {
+			delete(dc.m, f.MAC)
 		}
 	}
 }
@@ -62,42 +79,38 @@ func (e fileError) Unwrap() error { return e.err }
 // it: stored frames are reused where their MACs match, the rest become
 // new parts.
 func (b *backup) store(ctx context.Context, path string, size int64) ([][32]byte, error) {
-	f, err := os.Open(path)
+	src, err := b.pre.take(path)
 	if err != nil {
-		return nil, fileError{err}
+		return nil, err
 	}
-	defer f.Close()
+	defer src.close()
 	ext := compression.Ext(path)
 	b.readStart(path, size)
 	defer b.readEnd()
 	b.newFile(ext)
 	fw := &fileWriter{b: b, ext: ext}
-	rd := b.chunker.NewReader(f)
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err // an interrupted run stops inside a large file too
 		}
-		frame, err := rd.Next()
+		f, err := src.next()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return nil, fileError{err}
+			return nil, err
 		}
-		b.stats.read += int64(len(frame))
-		if fw.sig == "" {
-			// The class of the file, by its first frame.
-			fw.sig = compression.Signature(frame)
-		}
-		mac := b.hk.MAC(frame)
-		reused, err := fw.reuse(ctx, mac)
+		b.stats.read += int64(len(f.plain))
+		fw.sig = f.sig
+		reused, err := fw.reuse(ctx, f.mac)
 		if err == nil && !reused {
-			err = fw.write(ctx, frame, mac)
+			err = fw.write(ctx, f)
 		}
+		src.release(f)
 		if err != nil {
 			return nil, err
 		}
-		b.readFrame(len(frame), !reused)
+		b.readFrame(len(f.plain), !reused)
 	}
 	return fw.finish(ctx)
 }
@@ -130,7 +143,7 @@ type fileWriter struct {
 // the flush and the splits that settling may cause: they move frames to
 // other parts and delete parts.
 func (fw *fileWriter) reuse(ctx context.Context, mac [16]byte) (bool, error) {
-	if _, ok := fw.b.dict[mac]; !ok {
+	if _, ok := fw.b.dict.get(mac); !ok {
 		return false, nil
 	}
 	if fw.cur != nil {
@@ -145,7 +158,7 @@ func (fw *fileWriter) reuse(ctx context.Context, mac [16]byte) (bool, error) {
 	if err := fw.resolve(ctx); err != nil {
 		return false, err
 	}
-	loc, ok := fw.b.dict[mac]
+	loc, ok := fw.b.dict.get(mac)
 	if !ok {
 		return false, nil
 	}
@@ -160,11 +173,14 @@ func (fw *fileWriter) reuse(ctx context.Context, mac [16]byte) (bool, error) {
 	return true, nil
 }
 
-func (fw *fileWriter) write(ctx context.Context, frame []byte, mac [16]byte) error {
+// write puts a new frame into the pending new part, compressed as the
+// read-ahead chose, or as chosen here for a frame it took for one the
+// index had.
+func (fw *fileWriter) write(ctx context.Context, f *pframe) error {
 	if err := fw.resolve(ctx); err != nil {
 		return err
 	}
-	if fw.cur != nil && fw.buf.Len()+len(frame)+part.HeaderLen+part.TagLen > maxPartLen {
+	if fw.cur != nil && fw.buf.Len()+len(f.plain)+part.HeaderLen+part.TagLen > maxPartLen {
 		if err := fw.flush(ctx); err != nil {
 			return err
 		}
@@ -178,16 +194,22 @@ func (fw *fileWriter) write(ctx context.Context, frame []byte, mac [16]byte) err
 		}
 		fw.cur = w
 	}
-	enc := fw.b.enc.of(fw.b.zstats.Choose(fw.ext, fw.sig))
-	f, err := fw.cur.WriteFrame(frame, enc)
+	var z []byte
+	choice := f.choice
+	switch {
+	case f.ready != nil:
+		<-f.ready
+		z = f.z
+	case !f.chosen:
+		choice = fw.b.zstats.Choose(fw.ext, fw.sig)
+		z = fw.b.compress(fw.ext, fw.sig, choice, f.plain)
+	}
+	pf, err := fw.cur.WriteFrame(f.plain, z)
 	if err != nil {
 		return err
 	}
-	if enc != nil {
-		fw.b.zstats.Add(fw.ext, fw.sig, int64(len(frame)), int64(f.BodyLen-part.TagLen))
-	}
-	fw.frames = append(fw.frames, db.Frame{MAC: mac, CipherHash: f.CipherHash, BodyLen: f.BodyLen})
-	fw.b.newData(fw.ext, int64(len(frame)), f.Len(), enc == nil)
+	fw.frames = append(fw.frames, db.Frame{MAC: f.mac, CipherHash: pf.CipherHash, BodyLen: pf.BodyLen})
+	fw.b.newData(fw.ext, int64(len(f.plain)), pf.Len(), choice == compression.AsIs)
 	return nil
 }
 

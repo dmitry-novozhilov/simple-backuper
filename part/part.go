@@ -131,7 +131,6 @@ type Writer struct {
 	aead   cipher.AEAD
 	seq    uint32
 	frames []Frame
-	zbuf   []byte
 	out    []byte
 }
 
@@ -144,21 +143,17 @@ func NewWriter(w io.Writer, key Key) (*Writer, error) {
 	return &Writer{w: w, aead: aead}, nil
 }
 
-// WriteFrame compresses plain with enc, encrypts and writes it as one
-// frame. A nil enc stores the frame raw, and so does a frame that does not
-// shrink under compression. The encoder is the caller's: one per level
-// serves every part, as creating one costs more than compressing a small
-// file.
-func (pw *Writer) WriteFrame(plain []byte, enc *zstd.Encoder) (Frame, error) {
+// WriteFrame encrypts and writes plain as one frame. z is plain
+// compressed by zstd, or nil to store the frame raw; z that is not
+// shorter than plain is stored raw too. Compressing is the caller's, so
+// that the frames of a part can be compressed on several goroutines.
+func (pw *Writer) WriteFrame(plain, z []byte) (Frame, error) {
 	if len(plain) > MaxPlainLen {
 		return Frame{}, fmt.Errorf("part: frame seq %d: plaintext of %d bytes exceeds the limit of %d", pw.seq, len(plain), MaxPlainLen)
 	}
 	body, flags := plain, uint32(0)
-	if enc != nil && len(plain) > 0 {
-		pw.zbuf = enc.EncodeAll(plain, pw.zbuf[:0])
-		if len(pw.zbuf) < len(plain) {
-			body, flags = pw.zbuf, FlagCompressed
-		}
+	if z != nil && len(z) < len(plain) {
+		body, flags = z, FlagCompressed
 	}
 	f := Frame{Seq: pw.seq, Flags: flags, PlainLen: uint32(len(plain)), BodyLen: uint32(len(body) + TagLen)}
 	hdr := f.header()

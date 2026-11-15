@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/klauspost/compress/zstd"
@@ -112,11 +113,13 @@ type Class struct {
 // Worth tells whether a class saves enough to be compressed.
 func (c *Class) Worth() bool { return float64(c.Plain-c.Out) >= MinSaving*float64(c.Plain) }
 
-// Stats is what compressing saved, by class.
+// Stats is what compressing saved, by class. Its methods may be called
+// from several goroutines at once.
 type Stats struct {
 	// Min is the plaintext a class needs measured before it is judged,
-	// MinMeasured unless a test sets less.
+	// MinMeasured unless a test sets less. Set it before use.
 	Min     int64
+	mu      sync.Mutex
 	n       int64 // the current backup
 	classes map[key]*Class
 	probes  map[key]int // frames of a pair stored as is in this run
@@ -135,10 +138,20 @@ func keys(ext, sig string) [3]key {
 	return [3]key{{Pair, ext, sig}, {Sig, "", sig}, {Extension, ext, ""}}
 }
 
-// Judge returns the class that decides for the extension and signature,
-// the first in the back-off measured enough, or nil when none is: such
-// data is compressed, which measures it.
+// Judge returns a copy of the class that decides for the extension and
+// signature, the first in the back-off measured enough, or nil when none
+// is: such data is compressed, which measures it.
 func (s *Stats) Judge(ext, sig string) *Class {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.judge(ext, sig); c != nil {
+		cc := *c
+		return &cc
+	}
+	return nil
+}
+
+func (s *Stats) judge(ext, sig string) *Class {
 	for _, k := range keys(ext, sig) {
 		if c := s.classes[k]; c != nil && c.Plain >= s.Min {
 			return c
@@ -150,6 +163,8 @@ func (s *Stats) Judge(ext, sig string) *Class {
 // Class returns a copy of a class, nil when it has not been measured.
 // ext is ignored for Sig and sig for Extension.
 func (s *Stats) Class(kind Kind, ext, sig string) *Class {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	k := keys(ext, sig)[kind]
 	if c := s.classes[k]; c != nil {
 		cc := *c
@@ -160,7 +175,9 @@ func (s *Stats) Class(kind Kind, ext, sig string) *Class {
 
 // Choose says what to do with a new frame of a file.
 func (s *Stats) Choose(ext, sig string) Choice {
-	if c := s.Judge(ext, sig); c == nil || c.Worth() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.judge(ext, sig); c == nil || c.Worth() {
 		return Best
 	}
 	k := keys(ext, sig)[0]
@@ -175,6 +192,8 @@ func (s *Stats) Choose(ext, sig string) Choice {
 // Add counts a compressed frame: plain bytes gave out, which is plain for
 // a frame that did not shrink.
 func (s *Stats) Add(ext, sig string, plain, out int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, k := range keys(ext, sig) {
 		c := s.classes[k]
 		if c == nil {
@@ -194,6 +213,8 @@ func (s *Stats) Add(ext, sig string, plain, out int64) {
 
 // Classes returns the classes, the largest first.
 func (s *Stats) Classes() []Class {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	out := make([]Class, 0, len(s.classes))
 	for _, c := range s.classes {
 		out = append(out, *c)

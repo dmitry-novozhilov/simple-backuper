@@ -254,3 +254,42 @@ func BenchmarkCut(b *testing.B) {
 		}
 	}
 }
+
+// TestReset: a reader reset onto another stream cuts it as a new one
+// would, after a stream left half read or failed.
+func TestReset(t *testing.T) {
+	c := newChunker(t, testParams)
+	a, b := random(100_000, 11), random(50_000, 12)
+	rd := c.NewReader(bytes.NewReader(a))
+	if _, err := rd.Next(); err != nil {
+		t.Fatal(err)
+	}
+	for name, r := range map[string]io.Reader{
+		"after a half read stream": bytes.NewReader(b),
+		"after a failed one":       bytes.NewReader(a),
+	} {
+		rd.Reset(r)
+		var got [][]byte
+		for {
+			f, err := rd.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, bytes.Clone(f))
+		}
+		data := b
+		if name == "after a failed one" {
+			data = a
+		}
+		if want := frames(t, c, bytes.NewReader(data)); !slices.EqualFunc(got, want, bytes.Equal) {
+			t.Errorf("%s: %d frames, want %d identical ones", name, len(got), len(want))
+		}
+		rd.Reset(iotest.ErrReader(errors.New("boom")))
+		if _, err := rd.Next(); err == nil {
+			t.Fatal("no error from a failing stream")
+		}
+	}
+}

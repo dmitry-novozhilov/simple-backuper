@@ -130,6 +130,7 @@ func (b *backup) abort(ctx context.Context, cause error) error {
 		}
 	}
 	b.prog.setStopping()
+	b.pre.close() // nothing more is read
 	if err := b.up.settle(); err != nil {
 		return fmt.Errorf("%w; saving the progress failed too: %v", cause, err)
 	}

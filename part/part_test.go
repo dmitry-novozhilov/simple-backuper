@@ -70,7 +70,11 @@ func encodeWith(t *testing.T, encs []*zstd.Encoder, plains [][]byte) ([]byte, []
 		t.Fatal(err)
 	}
 	for i, p := range plains {
-		if _, err := w.WriteFrame(p, encs[i]); err != nil {
+		var z []byte
+		if encs[i] != nil {
+			z = encs[i].EncodeAll(p, nil)
+		}
+		if _, err := w.WriteFrame(p, z); err != nil {
 			t.Fatalf("frame %d: %v", i, err)
 		}
 	}
@@ -412,8 +416,8 @@ func TestEmptyPart(t *testing.T) {
 	}
 }
 
-// TestEncoderPerFrame: frames of one part go each with its encoder, or
-// none, and read back the same.
+// TestEncoderPerFrame: frames of one part go each compressed by its
+// encoder, or raw, and read back the same.
 func TestEncoderPerFrame(t *testing.T) {
 	plains := [][]byte{compressible(100_000, 60), compressible(100_000, 61), compressible(100_000, 62), compressible(100_000, 63)}
 	best, fastest := encoder(t, 11), encoder(t, 1)

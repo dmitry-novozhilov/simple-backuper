@@ -100,9 +100,16 @@ type Reader struct {
 	err error // the first error from r, sticky
 }
 
-// NewReader returns a Reader that cuts r.
+// NewReader returns a Reader that cuts r. Its buffer is twice the largest
+// frame, 16 MiB with the default parameters: a reader of many small files
+// should Reset one rather than make a new one for each.
 func (c *Chunker) NewReader(r io.Reader) *Reader {
 	return &Reader{c: c, r: r, buf: make([]byte, 0, 2*c.p.Max)}
+}
+
+// Reset makes the Reader cut r from its start, keeping the buffer.
+func (rd *Reader) Reset(r io.Reader) {
+	rd.r, rd.buf, rd.pos, rd.err = r, rd.buf[:0], 0, nil
 }
 
 // Next returns the next frame, or io.EOF after the last one. The slice is
