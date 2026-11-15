@@ -686,3 +686,40 @@ func short(b []byte) string {
 	}
 	return fmt.Sprintf("%x", b)
 }
+
+// FileContent is the content of a file's newest version: its plaintext size
+// and what its parts take in the storage.
+type FileContent struct {
+	FileID int64
+	Size   int64 // plaintext bytes
+	Stored int64 // bytes of its parts in the storage
+	Frames int64 // frames in its parts
+}
+
+// NewestContents returns the content of every file whose newest version is
+// a regular file. A part shared by several files counts for each of them.
+func (d *DB) NewestContents() ([]FileContent, error) {
+	rows, err := d.sql.Query(`
+SELECT v.file_id, v.size, COALESCE(SUM(p.size), 0), COALESCE(SUM(length(p.frames)), 0)
+FROM versions v
+LEFT JOIN version_parts vp ON vp.version_id = v.id
+LEFT JOIN parts p ON p.id = vp.part_id
+WHERE (v.mode & 61440) = 32768
+	AND v.last_n = (SELECT MAX(w.last_n) FROM versions w WHERE w.file_id = v.file_id)
+GROUP BY v.id`)
+	if err != nil {
+		return nil, fmt.Errorf("db: newest contents: %w", err)
+	}
+	defer rows.Close()
+	var out []FileContent
+	for rows.Next() {
+		var c FileContent
+		var frameBytes int64
+		if err := rows.Scan(&c.FileID, &c.Size, &c.Stored, &frameBytes); err != nil {
+			return nil, fmt.Errorf("db: newest contents: %w", err)
+		}
+		c.Frames = frameBytes / frameRecLen
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}

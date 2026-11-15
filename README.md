@@ -91,6 +91,7 @@ simple-backuper connect                                              join this h
 simple-backuper backup [--name <name>] [--verbose] [--tui]           make a backup
 simple-backuper restore --path <path> --to <path> [--backup <name|N>] [--write] [--verbose]
 simple-backuper ls [<path>] [--backup <name|N>]                      what the backups hold
+simple-backuper stats                                                how the files compress, by extension
 simple-backuper check [--deep]                                       compare the storage with its database
 simple-backuper replicate [--to <storage>] [--limit <size>]          copy the most valuable groups elsewhere
 simple-backuper rekey                                                change the password
@@ -127,6 +128,8 @@ A request the storage fails, with no answer within a minute or an error such as 
 ## Looking around
 
 `simple-backuper ls` lists the backups and the top level. `simple-backuper ls /home/me` shows the versions of a path and its entries with their modes, owners, sizes, mtimes and the range of backups holding them. `--backup` narrows it to what one backup held.
+
+`simple-backuper stats` shows, by extension, how the newest versions of the files compress: their number, their size, what their parts take in the storage, the ratio and the level the config gives the extension.
 
 `simple-backuper check` compares the storage with the database and reports stray objects, lost parts and the versions they make incomplete. `--deep` reads every part and checks it against the database. It needs no keys, so it also works for a replica from any machine. It repairs nothing: the next backup cleans stray objects among the parts and drops the versions whose parts are gone.
 

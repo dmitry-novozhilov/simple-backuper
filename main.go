@@ -29,6 +29,7 @@ Commands:
     restore    put a path of a backup back on disk, by the password; nothing is written without --write
                --path <path in the backup> --to <where it goes, as with cp> [--backup <name|N>] [--write] [--verbose]
     ls         show the backups, or the versions and entries of a path: ls [<path>] [--backup <name|N>]
+    stats      show by extension how the newest versions of the files compress
     check      compare the storage with its database; --deep reads every part; no keys needed
     replicate  copy the most valuable groups of parts that fit into another storage: [--to <storage>] [--limit <size>],
                by default replica.storage and replica.space_limit of the config; no keys needed
@@ -109,6 +110,8 @@ func main() {
 		fs.StringVar(&opts.Backup, "backup", "", "name or number of the backup to show, all by default")
 		maxArgs = 1
 		run = func(ctx context.Context) error { opts.Path = fs.Arg(0); return app.Ls(ctx, env, opts) }
+	case "stats":
+		run = func(ctx context.Context) error { return app.Stats(ctx, env) }
 	case "check":
 		var opts app.CheckOptions
 		fs.BoolVar(&opts.Deep, "deep", false, "read every part and check its frames")
