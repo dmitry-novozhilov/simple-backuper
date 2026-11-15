@@ -68,6 +68,21 @@ func PartName(id [32]byte) string {
 	return PartPrefix + h[:2] + "/" + h
 }
 
+// PackName is the object holding a pack of small parts: parts/ab/ab12...pack,
+// beside the parts, so that one listing finds both.
+func PackName(id [32]byte) string { return PartName(id) + packSuffix }
+
+const packSuffix = ".pack"
+
+// ParsePackName returns the id of a pack object.
+func ParsePackName(name string) (id [32]byte, ok bool) {
+	s, ok := strings.CutSuffix(name, packSuffix)
+	if !ok {
+		return id, false
+	}
+	return ParsePartName(s)
+}
+
 // ParsePartName returns the id of a part object.
 func ParsePartName(name string) (id [32]byte, ok bool) {
 	s, ok := strings.CutPrefix(name, PartPrefix)

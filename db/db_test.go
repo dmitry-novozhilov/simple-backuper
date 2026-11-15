@@ -2,6 +2,7 @@ package db
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -525,31 +526,65 @@ func TestBlobs(t *testing.T) {
 	}
 }
 
-// TestUpgradeFrom1: a database of schema 1, without blobs, gets the table
-// and keeps its rows.
+// schema1 is the schema of version 1, before blobs and packs.
+const schema1 = `
+CREATE TABLE backups(n INTEGER PRIMARY KEY, name TEXT NOT NULL, started TEXT NOT NULL, finished TEXT);
+CREATE TABLE files(id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL, name BLOB NOT NULL, priority INTEGER NOT NULL);
+CREATE UNIQUE INDEX files_parent_name ON files(parent_id, name);
+CREATE TABLE versions(id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL, first_n INTEGER NOT NULL, last_n INTEGER NOT NULL,
+	mode INTEGER NOT NULL, uid INTEGER NOT NULL, gid INTEGER NOT NULL, user BLOB, grp BLOB, size INTEGER NOT NULL,
+	mtime INTEGER NOT NULL, symlink BLOB);
+CREATE INDEX versions_file ON versions(file_id, last_n);
+CREATE TABLE version_parts(version_id INTEGER NOT NULL, pos INTEGER NOT NULL, part_id BLOB NOT NULL,
+	PRIMARY KEY(version_id, pos)) WITHOUT ROWID;
+CREATE INDEX version_parts_part ON version_parts(part_id);
+CREATE TABLE parts(id BLOB PRIMARY KEY, key_sealed BLOB NOT NULL, size INTEGER NOT NULL, frames BLOB NOT NULL,
+	group_seq INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+PRAGMA user_version = 1;
+`
+
+// TestUpgradeFrom1: a database of schema 1 gets blobs and packs, and its
+// rows keep what they had, the parts as objects of their own.
 func TestUpgradeFrom1(t *testing.T) {
-	d := open(t)
-	n, err := d.AddBackup("old", ts)
+	path := filepath.Join(t.TempDir(), "old.db")
+	old, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.sql.Exec("DROP TABLE blobs; PRAGMA user_version = 1"); err != nil {
+	p := mkPart('o', 2)
+	if _, err := old.Exec(schema1); err != nil {
 		t.Fatal(err)
 	}
-	d.Close()
-	d2, err := Open(d.path)
+	if _, err := old.Exec("INSERT INTO backups(n, name, started) VALUES (1, 'old', ?)", ts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec("INSERT INTO parts(id, key_sealed, size, frames) VALUES (?, ?, ?, ?)", p.ID[:], p.KeySealed, p.Size, packFrames(p.Frames)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec("INSERT INTO files(id, parent_id, name, priority) VALUES (1, 0, x'01', 0)"); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+	d, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d2.Close()
+	defer d.Close()
 	var v int
-	if err := d2.sql.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != 2 {
-		t.Errorf("user_version %d, %v; want 2", v, err)
+	if err := d.sql.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != schemaVersion {
+		t.Errorf("user_version %d, %v; want %d", v, err, schemaVersion)
 	}
-	if bs, err := d2.Backups(); err != nil || len(bs) != 1 || bs[0].N != n {
+	if bs, err := d.Backups(); err != nil || len(bs) != 1 || bs[0].N != 1 {
 		t.Errorf("backups after the upgrade: %+v, %v", bs, err)
 	}
-	if err := d2.SetBlob("stats", []byte("x")); err != nil {
+	got, ok, err := d.Part(p.ID)
+	if err != nil || !ok || got.Packed() || got.ZBest || !slices.Equal(got.Frames, p.Frames) {
+		t.Errorf("part after the upgrade: %+v, %v, %v", got, ok, err)
+	}
+	if err := d.SetBlob("stats", []byte("x")); err != nil {
 		t.Errorf("set a blob after the upgrade: %v", err)
+	}
+	if packs, err := d.Packs(); err != nil || len(packs) != 0 {
+		t.Errorf("packs after the upgrade: %v, %v", packs, err)
 	}
 }

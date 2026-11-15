@@ -73,7 +73,13 @@ func (bs *bsite) frames(n int64, rel string) (compressed, raw int) {
 		bs.t.Fatal(err)
 	}
 	for _, id := range ids {
-		fs, err := part.Scan(bytes.NewReader(get(bs.t, bs.backend(), meta.PartName(id))))
+		p, _, _ := d.Part(id)
+		r, err := readPart(context.Background(), bs.backend(), &p)
+		if err != nil {
+			bs.t.Fatal(err)
+		}
+		fs, err := part.Scan(r)
+		r.Close()
 		if err != nil {
 			bs.t.Fatal(err)
 		}

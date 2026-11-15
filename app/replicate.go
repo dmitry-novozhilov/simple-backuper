@@ -77,27 +77,41 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 	if err != nil {
 		return err
 	}
-	have := map[[32]byte]int64{}
+	have := map[[32]byte]int64{}      // parts that are objects of their own
+	havePacks := map[[32]byte]int64{} // packs of small parts
 	var oldDumps []string
 	for _, o := range objs {
 		if id, ok := meta.ParsePartName(o.Name); ok {
 			have[id] = o.Size
+		} else if id, ok := meta.ParsePackName(o.Name); ok {
+			havePacks[id] = o.Size
 		} else if n, ok := meta.ParseDBName(o.Name); ok && n != latest.n {
 			oldDumps = append(oldDumps, o.Name)
 		}
 	}
 
 	// What it should hold: groups by ascending group_seq while they fit.
+	// The replica gets the database as it is, so a part in a pack comes
+	// with the whole pack, and the pack counts whole, once.
 	var parts []db.Part
 	err = d.ForEachPart(func(p *db.Part) error {
 		if p.GroupSeq > 0 {
-			parts = append(parts, db.Part{ID: p.ID, Size: p.Size, GroupSeq: p.GroupSeq})
+			parts = append(parts, db.Part{ID: p.ID, Size: p.Size, GroupSeq: p.GroupSeq, Pack: p.Pack})
 		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
+	known, err := d.Packs()
+	if err != nil {
+		return err
+	}
+	packSize := map[[32]byte]int64{}
+	for _, k := range known {
+		packSize[k.ID] = k.Size
+	}
+	wantPacks := map[[32]byte]bool{}
 	slices.SortFunc(parts, func(a, b db.Part) int {
 		if a.GroupSeq != b.GroupSeq {
 			return cmp.Compare(a.GroupSeq, b.GroupSeq)
@@ -110,8 +124,14 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 	for i := 0; i < len(parts); {
 		j := i
 		var groupSize int64
+		newPacks := map[[32]byte]bool{}
 		for j < len(parts) && parts[j].GroupSeq == parts[i].GroupSeq {
-			groupSize += parts[j].Size
+			if p := &parts[j]; !p.Packed() {
+				groupSize += p.Size
+			} else if !wantPacks[p.Pack] && !newPacks[p.Pack] {
+				newPacks[p.Pack] = true
+				groupSize += packSize[p.Pack]
+			}
 			j++
 		}
 		total++
@@ -119,6 +139,9 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 			break
 		}
 		size += groupSize
+		for id := range newPacks {
+			wantPacks[id] = true
+		}
 		taken, groups = j, groups+1
 		i = j
 	}
@@ -127,7 +150,7 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 	// Copy what is missing, then the dump and meta, then delete the rest.
 	copied, copiedBytes := 0, int64(0)
 	for _, p := range want {
-		if have[p.ID] == p.Size {
+		if p.Packed() || have[p.ID] == p.Size {
 			continue
 		}
 		if err := copyObject(ctx, s.st, dst, meta.PartName(p.ID), p.Size); err != nil {
@@ -135,6 +158,17 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 		}
 		copied++
 		copiedBytes += p.Size
+	}
+	copiedPacks := 0
+	for id := range wantPacks {
+		if havePacks[id] == packSize[id] {
+			continue
+		}
+		if err := copyObject(ctx, s.st, dst, meta.PackName(id), packSize[id]); err != nil {
+			return err
+		}
+		copiedPacks++
+		copiedBytes += packSize[id]
 	}
 	if err := copyObject(ctx, s.st, dst, meta.DBName(latest.n), latest.size); err != nil {
 		return err
@@ -160,8 +194,23 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 			deleted++
 		}
 	}
-	env.printf("Replica %s: %d of %d groups, %d parts, %s; copied %d parts, %s; deleted %d parts and %d old dumps\n",
-		to, groups, total, len(want), fmtSize(size), copied, fmtSize(copiedBytes), deleted, len(oldDumps))
+	deletedPacks := 0
+	for id := range havePacks {
+		if !wantPacks[id] {
+			if err := dst.Delete(ctx, meta.PackName(id)); err != nil {
+				return err
+			}
+			deletedPacks++
+		}
+	}
+	packed := 0
+	for _, p := range want {
+		if p.Packed() {
+			packed++
+		}
+	}
+	env.printf("Replica %s: %d of %d groups, %d parts, %d of them small in %d packs, %s; copied %d parts and %d packs, %s; deleted %d parts, %d packs and %d old dumps\n",
+		to, groups, total, len(want), packed, len(wantPacks), fmtSize(size), copied, copiedPacks, fmtSize(copiedBytes), deleted, deletedPacks, len(oldDumps))
 	if groups < total {
 		env.printf("The limit of %s leaves out %d groups\n", fmtSize(limit), total-groups)
 	}

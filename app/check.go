@@ -1,9 +1,12 @@
 package app
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"time"
@@ -44,6 +47,7 @@ func Check(ctx context.Context, env *Env, opts CheckOptions) error {
 	}
 	var dumps []dump
 	parts := map[[32]byte]int64{}
+	packs := map[[32]byte]int64{}
 	for _, o := range objs {
 		switch {
 		case o.Name == meta.MetaName:
@@ -58,6 +62,8 @@ func Check(ctx context.Context, env *Env, opts CheckOptions) error {
 		case strings.HasPrefix(o.Name, meta.PartPrefix):
 			if id, ok := meta.ParsePartName(o.Name); ok {
 				parts[id] = o.Size
+			} else if id, ok := meta.ParsePackName(o.Name); ok {
+				packs[id] = o.Size
 			} else {
 				c.problem("stray object", o.Name)
 			}
@@ -66,10 +72,10 @@ func Check(ctx context.Context, env *Env, opts CheckOptions) error {
 		}
 	}
 	slices.SortFunc(dumps, func(a, b dump) int { return int(a.n - b.n) })
-	env.printf("Storage %s: %d objects, %d parts, %d database dumps\n", s.cfg.Storage, len(objs), len(parts), len(dumps))
+	env.printf("Storage %s: %d objects, %d parts, %d packs of small parts, %d database dumps\n", s.cfg.Storage, len(objs), len(parts), len(packs), len(dumps))
 	if len(dumps) == 0 {
-		if len(parts) > 0 {
-			c.problem("parts without a database", fmt.Sprintf("%d objects", len(parts)))
+		if len(parts)+len(packs) > 0 {
+			c.problem("parts without a database", fmt.Sprintf("%d objects", len(parts)+len(packs)))
 		}
 		return c.verdict()
 	}
@@ -83,7 +89,7 @@ func Check(ctx context.Context, env *Env, opts CheckOptions) error {
 			env.errorf("keep a local copy of the database: %v\n", err)
 		}
 	}()
-	if err := c.parts(ctx, d, parts, opts.Deep); err != nil {
+	if err := c.parts(ctx, d, parts, packs, opts.Deep); err != nil {
 		return err
 	}
 	return c.verdict()
@@ -200,12 +206,40 @@ func (c *checker) lock(ctx context.Context, o storage.Object) {
 }
 
 // parts compares the parts of the database with the objects: every
-// record needs an object of its size, every object a record. The
-// versions of lost parts are incomplete. Deep reads every object and
-// checks its frames against the record.
-func (c *checker) parts(ctx context.Context, d *db.DB, have map[[32]byte]int64, deep bool) error {
+// record needs an object of its size, or a pack of its size, every object
+// a record. The versions of lost parts are incomplete. Deep reads every
+// object and checks its frames against the record.
+func (c *checker) parts(ctx context.Context, d *db.DB, have, packs map[[32]byte]int64, deep bool) error {
+	known, err := d.Packs()
+	if err != nil {
+		return err
+	}
+	lostPacks := map[[32]byte]bool{}
+	for _, k := range known {
+		size, ok := packs[k.ID]
+		delete(packs, k.ID)
+		switch {
+		case !ok:
+			c.problem("pack missing from the storage", fmt.Sprintf("%x", k.ID))
+			lostPacks[k.ID] = true
+		case size != k.Size:
+			c.problem("pack of the wrong size", fmt.Sprintf("%x: %d bytes in the storage, %d in the database", k.ID, size, k.Size))
+			lostPacks[k.ID] = true
+		}
+	}
+	for id := range packs {
+		c.problem("object without a record", meta.PackName(id))
+	}
 	var lost, present []db.Part
-	err := d.ForEachPart(func(p *db.Part) error {
+	err = d.ForEachPart(func(p *db.Part) error {
+		if p.Packed() {
+			if lostPacks[p.Pack] {
+				lost = append(lost, *p)
+			} else {
+				present = append(present, *p)
+			}
+			return nil
+		}
 		size, ok := have[p.ID]
 		delete(have, p.ID)
 		switch {
@@ -252,38 +286,66 @@ func (c *checker) parts(ctx context.Context, d *db.DB, have map[[32]byte]int64, 
 		return nil
 	}
 	c.env.printf("Reading %d parts...\n", len(present))
+	// The parts of a pack one after another, read with one request.
+	slices.SortFunc(present, func(a, b db.Part) int {
+		return cmp.Or(bytes.Compare(a.Pack[:], b.Pack[:]), cmp.Compare(a.PackOffset, b.PackOffset))
+	})
+	var pack []byte
+	var packID [32]byte
 	for i := range present {
-		if err := c.deep(ctx, &present[i]); err != nil {
-			return err
+		p := &present[i]
+		if !p.Packed() {
+			r, err := readPart(ctx, c.st, p)
+			if err != nil {
+				return err
+			}
+			data, err := io.ReadAll(r)
+			r.Close()
+			if err != nil {
+				return err
+			}
+			c.deep(p, data)
+			continue
 		}
+		if pack == nil || packID != p.Pack {
+			r, err := c.st.Get(ctx, meta.PackName(p.Pack), 0, -1)
+			if err != nil {
+				return err
+			}
+			pack, err = io.ReadAll(r)
+			r.Close()
+			if err != nil {
+				return err
+			}
+			packID = p.Pack
+		}
+		if p.PackOffset+p.Size > int64(len(pack)) {
+			c.problem("part beyond the end of its pack", fmt.Sprintf("%x at %d in pack %x of %d bytes", p.ID, p.PackOffset, p.Pack, len(pack)))
+			continue
+		}
+		c.deep(p, pack[p.PackOffset:p.PackOffset+p.Size])
 	}
 	return nil
 }
 
-// deep reads one object and checks that its frames are the record's,
-// which needs no key: the id is a hash of the ciphertext.
-func (c *checker) deep(ctx context.Context, p *db.Part) error {
-	r, err := c.st.Get(ctx, meta.PartName(p.ID), 0, -1)
-	if err != nil {
-		return err
-	}
-	frames, err := part.Scan(r)
-	r.Close()
+// deep checks that the bytes of a part are frames of the record's, which
+// needs no key: the id is a hash of the ciphertext.
+func (c *checker) deep(p *db.Part, data []byte) {
+	frames, err := part.Scan(bytes.NewReader(data))
 	if err != nil {
 		c.problem("part that does not parse", fmt.Sprintf("%x: %v", p.ID, err))
-		return nil
+		return
 	}
 	if len(frames) != len(p.Frames) {
 		c.problem("part with the wrong frames", fmt.Sprintf("%x: %d frames in the storage, %d in the database", p.ID, len(frames), len(p.Frames)))
-		return nil
+		return
 	}
 	for i, f := range frames {
 		if f.CipherHash != p.Frames[i].CipherHash || f.BodyLen != p.Frames[i].BodyLen {
 			c.problem("part with the wrong frames", fmt.Sprintf("%x: frame %d differs", p.ID, i))
-			return nil
+			return
 		}
 	}
-	return nil
 }
 
 // verdict prints the problems, a few of each kind, and fails when there

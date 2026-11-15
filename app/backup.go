@@ -93,7 +93,7 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 	}()
 	b := &backup{session: s, d: d, dict: newDict(), owners: newOwners(s.hk), visited: map[string]bool{},
 		verbose: opts.Verbose, tui: opts.TUI, hook: opts.hook, prog: prog, live: start, checkpointBase: opts.checkpointEvery}
-	b.up = newUploads(b, s.cfg.Uploads)
+	b.up = newUploads(ctx, b, s.cfg.Uploads)
 	prog.setUploads(b.up.gauge)
 	if len(dumps) > 0 {
 		b.saved = dumps[len(dumps)-1]
@@ -150,6 +150,9 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 	if err := b.dropUnreferenced(ctx); err != nil {
 		return b.abort(ctx, err)
 	}
+	if err := b.maintain(ctx); err != nil {
+		return b.abort(ctx, err)
+	}
 
 	prog.setPhase("uploading the database")
 	if err := d.RecountGroupSeq(b.n); err != nil {
@@ -170,6 +173,7 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 		return b.keepUnsaved(fmt.Errorf("upload the database: %w", err))
 	}
 	closed = true
+	b.emptyTrash(ctx)
 	if err := d.Close(); err != nil {
 		return err
 	}
@@ -205,9 +209,16 @@ type backup struct {
 	tui     bool
 	hook    func(event string)
 	stats   stats
-	zstats  *compression.Stats // what compressing saved, by class of data
-	enc     *encoders
-	pre     *prefetch
+	trash   []string // objects to delete after the next save, see later
+	upkeep  upkeep   // what the upkeep at the end did, see maintain
+	// The upkeep's: when its budget runs out, the paths of directories,
+	// and a reader of frames.
+	deadline time.Time
+	paths    map[int64]string
+	rd       *cdc.Reader
+	zstats   *compression.Stats // what compressing saved, by class of data
+	enc      *encoders
+	pre      *prefetch
 
 	prog      *progress
 	live      view      // the counters the display gets copies of
@@ -237,6 +248,7 @@ type stats struct {
 	splits                 int
 	stray, lost            int // reconcile: objects deleted, versions deleted
 	dropped                int // parts no version needed at the end
+	packs                  int // packs of small parts uploaded by the walk
 	droppedBytes           int64
 	checkpoints            int
 	reprioritized          int // files whose priority the config changed
@@ -261,22 +273,47 @@ func (b *backup) reconcile(ctx context.Context) error {
 		return err
 	}
 	b.prog.setPhase("comparing the database with the storage")
-	have := map[[32]byte]int64{}
+	have := map[[32]byte]int64{}  // parts that are objects of their own
+	packs := map[[32]byte]int64{} // packs of small parts
 	for _, o := range objs {
-		id, ok := meta.ParsePartName(o.Name)
-		if !ok {
-			b.env.errorf("deleting %s: not a part name\n", o.Name)
-		} else if _, dup := have[id]; !dup {
-			have[id] = o.Size
+		if id, ok := meta.ParsePartName(o.Name); ok {
+			if _, dup := have[id]; !dup {
+				have[id] = o.Size
+				continue
+			}
+		} else if id, ok := meta.ParsePackName(o.Name); ok {
+			packs[id] = o.Size
 			continue
+		} else {
+			b.env.errorf("deleting %s: not a part name\n", o.Name)
 		}
 		if err := b.st.Delete(ctx, o.Name); err != nil {
 			return err
 		}
 		b.stats.stray++
 	}
+	known, err := b.d.Packs()
+	if err != nil {
+		return err
+	}
+	lostPacks := map[[32]byte]bool{}
+	for _, k := range known {
+		size, ok := packs[k.ID]
+		delete(packs, k.ID)
+		if !ok || size != k.Size {
+			lostPacks[k.ID] = true
+		}
+	}
 	var lost [][32]byte
 	err = b.d.ForEachPart(func(p *db.Part) error {
+		if p.Packed() {
+			if lostPacks[p.Pack] {
+				lost = append(lost, p.ID)
+			} else {
+				b.dict.add(p)
+			}
+			return nil
+		}
 		size, ok := have[p.ID]
 		delete(have, p.ID)
 		if !ok || size != p.Size {
@@ -295,6 +332,12 @@ func (b *backup) reconcile(ctx context.Context) error {
 		}
 		b.stats.stray++
 	}
+	for id := range packs {
+		if err := b.st.Delete(ctx, meta.PackName(id)); err != nil {
+			return err
+		}
+		b.stats.stray++
+	}
 	for _, id := range lost {
 		versions, err := b.d.VersionsWithPart(id)
 		if err != nil {
@@ -306,13 +349,19 @@ func (b *backup) reconcile(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			for i := range freed {
-				if err := b.st.Delete(ctx, meta.PartName(freed[i].ID)); err != nil {
-					return err
-				}
-				b.dict.remove(&freed[i])
+			if err := b.free(ctx, freed); err != nil {
+				return err
 			}
 			b.stats.lost++
+		}
+	}
+	for id := range lostPacks {
+		if left, err := b.d.PackParts(id); err != nil {
+			return err
+		} else if len(left) == 0 {
+			if err := b.d.DeletePack(id); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -644,6 +693,35 @@ func (b *backup) report(dumpSize int64) {
 	}
 	if b.space.versions > 0 {
 		b.env.printf("Deleted for space: %d versions, %s\n", b.space.versions, fmtSize(b.space.bytes))
+	}
+	if u := &b.upkeep; u.excludedFiles+u.compacted+u.moved+u.recompressed+u.checked > 0 || u.stopped != "" {
+		var did []string
+		if u.excludedFiles > 0 {
+			did = append(did, fmt.Sprintf("deleted %d versions of %d paths the config has left out for over a week", u.excludedVersions, u.excludedFiles))
+		}
+		if u.compacted > 0 {
+			did = append(did, fmt.Sprintf("compacted %d packs, %s freed", u.compacted, fmtSize(u.compactedBytes)))
+		}
+		if u.moved > 0 {
+			did = append(did, fmt.Sprintf("put %d small parts into %d packs", u.moved, u.packs))
+		}
+		if u.recompressed > 0 {
+			did = append(did, fmt.Sprintf("compressed %d parts again, %s saved", u.recompressed, fmtSize(u.recompressedBytes)))
+		}
+		if u.checked > 0 {
+			did = append(did, fmt.Sprintf("found %d parts compressed as well as they get", u.checked))
+		}
+		if len(did) == 0 {
+			did = append(did, "nothing done")
+		}
+		line := "Upkeep: " + strings.Join(did, "; ")
+		if u.stopped != "" {
+			line += "; its time ran out while " + u.stopped + ", the next backup goes on"
+		}
+		b.env.printf("%s\n", line)
+	}
+	if s.packs > 0 {
+		b.env.printf("Small parts went up in %d packs\n", s.packs)
 	}
 	if s.checkpoints > 0 {
 		b.env.printf("Saved the progress %d times during the run\n", s.checkpoints)

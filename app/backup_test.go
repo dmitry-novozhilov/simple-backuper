@@ -210,7 +210,7 @@ func (bs *bsite) readBack(d *db.DB, v db.Version) []byte {
 		if err != nil {
 			bs.t.Fatal(err)
 		}
-		r, err := st.Get(ctx, meta.PartName(id), 0, -1)
+		r, err := readPart(ctx, st, &p)
 		if err != nil {
 			bs.t.Fatal(err)
 		}
@@ -274,31 +274,55 @@ func (bs *bsite) objects(prefix string) []storage.Object {
 func (bs *bsite) consistent(d *db.DB) {
 	bs.t.Helper()
 	have := map[[32]byte]int64{}
+	packs := map[[32]byte]int64{}
 	for _, o := range bs.objects(meta.PartPrefix) {
-		id, ok := meta.ParsePartName(o.Name)
-		if !ok {
+		if id, ok := meta.ParsePartName(o.Name); ok {
+			have[id] = o.Size
+		} else if id, ok := meta.ParsePackName(o.Name); ok {
+			packs[id] = o.Size
+		} else {
 			bs.t.Errorf("stray object %s", o.Name)
 		}
-		have[id] = o.Size
+	}
+	known, err := d.Packs()
+	if err != nil {
+		bs.t.Fatal(err)
+	}
+	if len(known) != len(packs) {
+		bs.t.Errorf("%d packs in the database, %d objects", len(known), len(packs))
+	}
+	for _, k := range known {
+		if size, ok := packs[k.ID]; !ok || size != k.Size {
+			bs.t.Errorf("pack %x: in the database with %d bytes, in the storage %d, %v", k.ID, k.Size, size, ok)
+		}
 	}
 	n := 0
-	err := d.ForEachPart(func(p *db.Part) error {
+	present := map[[32]byte]bool{}
+	err = d.ForEachPart(func(p *db.Part) error {
+		if p.Packed() {
+			if size, ok := packs[p.Pack]; !ok || p.PackOffset+p.Size > size {
+				bs.t.Errorf("part %x at %d of pack %x of %d bytes, %v", p.ID, p.PackOffset, p.Pack, size, ok)
+			}
+			present[p.ID] = true
+			return nil
+		}
 		n++
 		if size, ok := have[p.ID]; !ok || size != p.Size {
 			bs.t.Errorf("part %x: in the database with %d bytes, in the storage %d, %v", p.ID, p.Size, size, ok)
 		}
+		present[p.ID] = true
 		return nil
 	})
 	if err != nil {
 		bs.t.Fatal(err)
 	}
 	if n != len(have) {
-		bs.t.Errorf("%d parts in the database, %d objects", n, len(have))
+		bs.t.Errorf("%d parts of their own in the database, %d objects", n, len(have))
 	}
 	for _, nd := range bs.tree(d) {
 		for _, v := range nd.versions {
 			for _, id := range partsOf(bs.t, d, v.ID) {
-				if _, ok := have[id]; !ok {
+				if !present[id] {
 					bs.t.Errorf("version %d lists part %x which has no object", v.ID, id)
 				}
 			}

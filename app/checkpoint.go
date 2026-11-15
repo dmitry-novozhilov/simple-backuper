@@ -99,6 +99,7 @@ func (b *backup) checkpoint(ctx context.Context) error {
 		}
 		return err
 	}
+	b.emptyTrash(ctx)
 	b.space.used += size - b.checkpointSize
 	b.checkpointSize = size
 	b.saved = dump{b.n, size}
@@ -199,16 +200,11 @@ func (b *backup) dropVersion(ctx context.Context, id int64) (int64, error) {
 		return 0, err
 	}
 	var bytes int64
-	for i := range freed {
-		p := &freed[i]
-		if err := b.st.Delete(ctx, meta.PartName(p.ID)); err != nil {
-			return bytes, err
-		}
-		b.dict.remove(p)
+	for _, p := range freed {
 		b.space.used -= p.Size
 		bytes += p.Size
 	}
-	return bytes, nil
+	return bytes, b.free(ctx, freed)
 }
 
 // dropUnreferenced deletes, at the end of the walk, the parts no version
@@ -219,15 +215,10 @@ func (b *backup) dropUnreferenced(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for i := range freed {
-		p := &freed[i]
-		if err := b.st.Delete(ctx, meta.PartName(p.ID)); err != nil {
-			return err
-		}
-		b.dict.remove(p)
+	for _, p := range freed {
 		b.space.used -= p.Size
 		b.stats.dropped++
 		b.stats.droppedBytes += p.Size
 	}
-	return nil
+	return b.free(ctx, freed)
 }

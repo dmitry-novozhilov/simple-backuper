@@ -26,25 +26,35 @@ import (
 // with uploads × maxPartLen; a single part larger than it still goes.
 var uploadBytes int64 = 256 << 20
 
+// A small part goes into the pack being filled (spec, section 13.4) and
+// is in flight from then on: the pack goes up when it is full, when the
+// walk needs a part of it to have landed, and before a save.
+
 type uploads struct {
 	b       *backup
-	max     int // parts in flight at most
+	ctx     context.Context
+	max     int // objects in flight at most
 	gauge   *uploadGauge
-	bytes   int64
-	flying  map[[32]byte]*flight
-	done    chan *flight // with room for every flight: an upload never blocks on it
+	running int                  // objects going up
+	bytes   int64                // their bytes
+	flying  map[[32]byte]*flight // by the id of each part in flight
+	pending *flight              // the pack being filled, nil if none
+	done    chan *flight         // with room for every flight: an upload never blocks on it
 	failed  map[[32]byte]bool
 	waiting []waitingVersion // in the order of the walk
 	held    map[[32]byte]int // parts listed by waiting versions, with counts
 	buffers sync.Pool
 }
 
-// flight is one part going up.
+// flight is one object going up: a part of its own, or a pack of parts.
 type flight struct {
-	part db.Part
-	buf  *bytes.Buffer
-	err  error       // of Put, read after the flight comes back on done
-	back atomic.Bool // Put has returned; the walk may not have heard yet
+	name  string
+	parts []db.Part
+	pack  *db.Pack // nil for a part of its own
+	size  int64
+	buf   *bytes.Buffer
+	err   error       // of Put, read after the flight comes back on done
+	back  atomic.Bool // Put has returned; the walk may not have heard yet
 }
 
 // uploadGauge is what the display reads of the uploads while they run:
@@ -64,12 +74,12 @@ type waitingVersion struct {
 	said  note
 }
 
-func newUploads(b *backup, max int) *uploads {
+func newUploads(ctx context.Context, b *backup, max int) *uploads {
 	g := &uploadGauge{max: max, budget: uploadBytes}
 	if c, ok := b.st.(storage.Counter); ok {
 		g.sent = c.Sent
 	}
-	return &uploads{b: b, max: max, gauge: g, flying: map[[32]byte]*flight{}, done: make(chan *flight, max),
+	return &uploads{b: b, ctx: ctx, max: max, gauge: g, flying: map[[32]byte]*flight{}, done: make(chan *flight, max),
 		failed: map[[32]byte]bool{}, held: map[[32]byte]int{}}
 }
 
@@ -81,32 +91,87 @@ func (u *uploads) buffer() *bytes.Buffer {
 	return new(bytes.Buffer)
 }
 
-// start sends a part up in the background once there is room for it.
-// The buffer belongs to the upload from here on.
-func (u *uploads) start(ctx context.Context, p db.Part, buf *bytes.Buffer) error {
-	for len(u.flying) >= u.max || len(u.flying) > 0 && u.bytes+p.Size > uploadBytes {
+// start sends a part up in the background once there is room for it, a
+// small one in a pack. The buffer belongs to the upload from here on.
+func (u *uploads) start(p db.Part, buf *bytes.Buffer) error {
+	if p.Size >= packThreshold {
+		return u.send(&flight{name: meta.PartName(p.ID), parts: []db.Part{p}, size: p.Size, buf: buf})
+	}
+	f := u.pending
+	if f == nil {
+		f = &flight{pack: &db.Pack{}, buf: u.buffer()}
+		u.pending = f
+	}
+	p.PackOffset = f.size
+	f.buf.Write(buf.Bytes())
+	buf.Reset()
+	u.buffers.Put(buf)
+	f.size += p.Size
+	f.parts = append(f.parts, p)
+	u.flying[p.ID] = f
+	if f.size >= packTarget {
+		return u.sendPack()
+	}
+	return nil
+}
+
+// sendPack sends the pack being filled, if any.
+func (u *uploads) sendPack() error {
+	f := u.pending
+	if f == nil {
+		return nil
+	}
+	u.pending = nil
+	ids := make([][32]byte, len(f.parts))
+	for i, p := range f.parts {
+		ids[i] = p.ID
+	}
+	*f.pack = db.Pack{ID: db.PackOf(ids), Size: f.size}
+	for i := range f.parts {
+		f.parts[i].Pack = f.pack.ID
+	}
+	f.name = meta.PackName(f.pack.ID)
+	return u.send(f)
+}
+
+// send starts the upload of an object once there is room for it.
+func (u *uploads) send(f *flight) error {
+	for u.running >= u.max || u.running > 0 && u.bytes+f.size > uploadBytes {
 		u.b.publish(true) // the map shows the part waiting
 		if err := u.collect(); err != nil {
+			u.forget(f)
 			return err
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := u.ctx.Err(); err != nil {
+		u.forget(f)
 		return err
 	}
-	f := &flight{part: p, buf: buf}
-	u.flying[p.ID] = f
-	u.bytes += p.Size
-	st, g := u.b.st, u.gauge
+	for _, p := range f.parts {
+		u.flying[p.ID] = f
+	}
+	u.running++
+	u.bytes += f.size
+	st, g, ctx := u.b.st, u.gauge, u.ctx
 	g.parts.Add(1)
-	g.bytes.Add(p.Size)
+	g.bytes.Add(f.size)
 	go func() {
-		f.err = st.Put(ctx, meta.PartName(p.ID), bytes.NewReader(buf.Bytes()), p.Size)
+		f.err = st.Put(ctx, f.name, bytes.NewReader(f.buf.Bytes()), f.size)
 		g.parts.Add(-1)
-		g.bytes.Add(-p.Size)
+		g.bytes.Add(-f.size)
 		f.back.Store(true)
 		u.done <- f
 	}()
 	return nil
+}
+
+// forget gives up an object that did not start: its parts failed to go
+// up, and the versions listing them are dropped.
+func (u *uploads) forget(f *flight) {
+	for _, p := range f.parts {
+		delete(u.flying, p.ID)
+		u.failed[p.ID] = true
+	}
 }
 
 // show tells the display how many versions wait for their parts, and how
@@ -124,10 +189,15 @@ func (u *uploads) show(v *view) {
 // inFlight tells whether a part is going up.
 func (u *uploads) inFlight(id [32]byte) bool { return u.flying[id] != nil }
 
-// part returns a part in flight.
+// part returns a part in flight. One in the pack being filled does not
+// know its pack yet.
 func (u *uploads) part(id [32]byte) (db.Part, bool) {
 	if f := u.flying[id]; f != nil {
-		return f.part, true
+		for _, p := range f.parts {
+			if p.ID == id {
+				return p, true
+			}
+		}
 	}
 	return db.Part{}, false
 }
@@ -154,21 +224,38 @@ func (u *uploads) collect() error {
 // records the waiting versions that have nothing in flight any more. The
 // error is the database's; that of the upload stays in f.
 func (u *uploads) land(f *flight) error {
-	delete(u.flying, f.part.ID)
-	u.bytes -= f.part.Size
+	for _, p := range f.parts {
+		delete(u.flying, p.ID)
+	}
+	u.running--
+	u.bytes -= f.size
 	f.buf.Reset()
 	u.buffers.Put(f.buf)
 	b := u.b
-	b.partLanded(f.part.ID, f.err == nil)
-	if f.err != nil {
-		u.failed[f.part.ID] = true
-	} else {
-		if err := b.d.AddPart(&f.part); err != nil {
+	for _, p := range f.parts {
+		b.partLanded(p.ID, f.err == nil)
+		if f.err != nil {
+			u.failed[p.ID] = true
+		}
+	}
+	if f.err == nil {
+		var err error
+		if f.pack != nil {
+			err = b.d.AddPack(*f.pack, f.parts, nil)
+		} else {
+			err = b.d.AddPart(&f.parts[0])
+		}
+		if err != nil {
 			return err
 		}
-		b.stats.uploaded += f.part.Size
-		if b.hook != nil {
-			b.hook("part")
+		b.stats.uploaded += f.size
+		if f.pack != nil {
+			b.stats.packs++
+		}
+		for range f.parts {
+			if b.hook != nil {
+				b.hook("part")
+			}
 		}
 	}
 	return u.record()
@@ -239,6 +326,11 @@ func (u *uploads) replace(p, a, c [32]byte) {
 
 // wait waits until a part has landed.
 func (u *uploads) wait(id [32]byte) error {
+	if f := u.flying[id]; f != nil && f == u.pending {
+		if err := u.sendPack(); err != nil {
+			return err
+		}
+	}
 	for u.inFlight(id) {
 		if err := u.collect(); err != nil {
 			return err
@@ -251,6 +343,9 @@ func (u *uploads) wait(id [32]byte) error {
 // database: before a checkpoint, before the end of the walk, before
 // anything that deletes versions other than through space.
 func (u *uploads) drain() error {
+	if err := u.sendPack(); err != nil {
+		return err
+	}
 	for len(u.flying) > 0 {
 		if err := u.collect(); err != nil {
 			return err
@@ -264,6 +359,17 @@ func (u *uploads) drain() error {
 // interruption, without stopping on a failed one: what landed is
 // recorded, the versions that listed what did not are dropped.
 func (u *uploads) settle() error {
+	if u.pending != nil {
+		if u.ctx.Err() != nil {
+			u.forget(u.pending) // interrupted: it would not go up
+			u.pending = nil
+		} else if err := u.sendPack(); err != nil {
+			return err
+		}
+	}
+	if err := u.record(); err != nil {
+		return err
+	}
 	for len(u.flying) > 0 {
 		if err := u.land(<-u.done); err != nil {
 			return err

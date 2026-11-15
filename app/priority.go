@@ -1,6 +1,10 @@
 package app
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/dmitry-novozhilov/simple-backuper/meta"
+)
 
 // refreshPriorities gives every file of the database the priority the
 // config gives its path now, as the walk would (spec, section 8). It runs
@@ -38,5 +42,9 @@ func (b *backup) refreshPriorities() (int, error) {
 		}
 	}
 	walk(0, "")
-	return len(changed), b.d.SetPriorities(changed)
+	if err := b.d.SetPriorities(changed); err != nil {
+		return 0, err
+	}
+	// Since when a path is left out: its versions go a week later.
+	return len(changed), b.d.MarkExcluded(b.live.started.Format(meta.TimeFormat))
 }

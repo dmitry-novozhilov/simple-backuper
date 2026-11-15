@@ -9,9 +9,11 @@ This is the third generation of the tool, a rewrite in Go. The Perl version that
 - **Encryption before upload.** Every file is cut into frames, each frame is compressed with zstd and encrypted with AES-256-GCM under a random per-part key.
 - **Compression chosen from the data.** What does not compress, such as video, photos and archives, is stored as is without trying; the rest is compressed at the strongest level. The backups learn which is which by the extension of the files and their first bytes, from what compressing them saved before, so there is nothing to configure. The storage holds ciphertext, keyed hashes and encrypted names. Nothing in the storage reads the content.
 - **Every core at work.** The next files are read ahead and their new frames compressed on one goroutine per core while the walk records what is ready. Each such goroutine holds some 50 MB while it compresses; `GOMAXPROCS=2 simple-backuper backup` keeps it to two.
+- **Small files in packs.** Parts under 1 MB go up in packs of 8 MB rather than one object each: a home directory of half a million small files becomes a few thousand objects, which the server stores, lists and returns far faster. A pack is a run of whole parts, so deduplication and deletion work as before.
+- **Upkeep at the end of each backup.** Within the larger of 15 minutes and a quarter of the time the backup took, a backup deletes the versions of paths the config has left out for over a week, compacts packs that deletions left a quarter empty, moves older small parts into packs, and compresses again, from the files on disk, what older versions stored with less compression. What does not fit in the time is done by the next backups.
 - **The password is the only key.** All the keys are derived from one password. The host that makes backups keeps a public key and a host key: it can write backups and see its own file names, but it cannot read what it uploaded. Restoring needs the password and nothing else, so a lost host is no loss.
 - **Deduplication across files and versions.** Frames are cut by content, so an insert in the middle of a file shifts nothing: unchanged frames are found by their hash and reused. A change inside a large file re-uploads only the changed frames. A part in the storage is split in place when a new version shares only a piece of it, without downloading or re-uploading anything.
-- **Versions by priority.** Every path has a priority from the config. When the storage is over its limit, the least valuable version goes first: the lowest priority, and among equal priorities the oldest and largest. Nothing of priority 50 is deleted while anything of priority 5 remains. Priorities follow the current config: a path you exclude keeps the versions already stored, but they are the first to go when space runs out.
+- **Versions by priority.** Every path has a priority from the config. When the storage is over its limit, the least valuable version goes first: the lowest priority, and among equal priorities the oldest and largest. Nothing of priority 50 is deleted while anything of priority 5 remains. Priorities follow the current config: a path you exclude keeps the versions already stored for a week, the first to go if space runs out, and then they are deleted. Putting it back in the config within the week keeps them.
 - **The database lives in the storage.** The host downloads it for the duration of a run, verifies its signature and uploads it back. There is nothing to keep on the host except the config.
 - **Blind replication.** A replica of any size takes the most valuable whole groups of parts that fit, with no keys at all. It is a complete storage to restore from.
 
@@ -64,8 +66,8 @@ The config is JSON with comments and trailing commas, by default at `~/.simple-b
     "uploads": 8,
 
     // What to back up: paths or globs with priorities. A path takes the priority of the longest
-    // rule matching it or one of its parents. 0 excludes, and the higher the priority, the later
-    // its versions are deleted when space runs out.
+    // rule matching it or one of its parents. 0 excludes, and what was stored goes a week later;
+    // the higher the priority, the later its versions are deleted when space runs out.
     "files": {
         "~":                          5,
         "~/.gnupg":                   50,

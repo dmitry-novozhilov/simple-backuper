@@ -25,14 +25,16 @@ import (
 // scripts/test-s3.sh runs it on Garage and RustFS.
 func TestS3Env(t *testing.T) {
 	bs := backupSite(t, newS3Site(t))
+	packing(t, 64<<10, 1<<30) // small files in a pack, read by ranges
 	big := randomBytes(1, 300<<10)
 	bs.write("big.bin", big)
 	bs.write("text.txt", bytes.Repeat([]byte("line\n"), 2000))
+	bs.write("small.bin", randomBytes(2, 20<<10))
 	if err := os.Symlink("big.bin", filepath.Join(bs.data, "link")); err != nil {
 		t.Fatal(err)
 	}
 	out := bs.mustBackup(BackupOptions{Name: "one"})
-	if !strings.Contains(out, "2 files, 1 directories, 1 symlinks; 4 new versions") {
+	if !strings.Contains(out, "3 files, 1 directories, 1 symlinks; 5 new versions") {
 		t.Errorf("first backup:\n%s", out)
 	}
 

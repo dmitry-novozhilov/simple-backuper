@@ -17,7 +17,6 @@ import (
 	"github.com/dmitry-novozhilov/simple-backuper/cdc"
 	"github.com/dmitry-novozhilov/simple-backuper/crypt"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
-	"github.com/dmitry-novozhilov/simple-backuper/meta"
 	"github.com/dmitry-novozhilov/simple-backuper/part"
 	"github.com/dmitry-novozhilov/simple-backuper/storage"
 )
@@ -339,7 +338,7 @@ func (r *restorer) copyParts(ctx context.Context, w io.Writer, parts []db.Part) 
 		if err != nil {
 			return fmt.Errorf("part %x: %w", p.ID, err)
 		}
-		obj, err := r.st.Get(ctx, meta.PartName(p.ID), 0, -1)
+		obj, err := readPart(ctx, r.st, p)
 		if errors.Is(err, storage.ErrNotFound) {
 			return missingPart{p.ID}
 		}

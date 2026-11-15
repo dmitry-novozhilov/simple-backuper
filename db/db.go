@@ -22,8 +22,9 @@ import (
 	_ "modernc.org/sqlite" // database/sql driver "sqlite"
 )
 
-// schemaVersion is kept in PRAGMA user_version. Version 2 added blobs.
-const schemaVersion = 2
+// schemaVersion is kept in PRAGMA user_version. Version 2 added blobs,
+// version 3 packs and the columns of upkeep (spec, section 13.4).
+const schemaVersion = 3
 
 const schema = `
 CREATE TABLE backups(
@@ -68,7 +69,7 @@ CREATE TABLE parts(
 	frames     BLOB NOT NULL,              -- packed Frame records
 	group_seq  INTEGER NOT NULL DEFAULT 0  -- see RecountGroupSeq, 0 until the first recount
 ) WITHOUT ROWID;
-` + blobsSchema
+` + blobsSchema + packsSchema
 
 // blobsSchema holds what the host keeps for itself, encrypted by it, such
 // as the compression statistics.
@@ -78,6 +79,24 @@ CREATE TABLE blobs(
 	value BLOB NOT NULL
 );
 `
+
+// packsSchema holds the packs of small parts, where in a pack a part is,
+// whether a part needs compressing again, and since when a file has been
+// left out by the config.
+const packsSchema = `
+CREATE TABLE packs(
+	id   BLOB PRIMARY KEY,  -- SHA-256 of the ids of its parts in order
+	size INTEGER NOT NULL   -- bytes of the object, freed parts included
+) WITHOUT ROWID;
+ALTER TABLE parts ADD COLUMN pack BLOB;                             -- NULL: an object of its own
+ALTER TABLE parts ADD COLUMN pack_offset INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE parts ADD COLUMN zbest INTEGER NOT NULL DEFAULT 0;      -- 1: compressed as spec 5.1 says
+CREATE INDEX parts_pack ON parts(pack) WHERE pack IS NOT NULL;
+ALTER TABLE files ADD COLUMN excluded_since TEXT;                  -- YYYY-MM-DD HH:MM:SS since the config gives priority 0
+`
+
+// upgrades[v] takes the schema from version v to v+1.
+var upgrades = map[int]string{1: blobsSchema, 2: packsSchema}
 
 // DB is an open database. Use it from one goroutine at a time.
 type DB struct {
@@ -118,14 +137,16 @@ func Open(path string) (*DB, error) {
 		s.Close()
 		return nil, fmt.Errorf("db: open %s: %w", path, err)
 	}
-	switch v {
-	case schemaVersion:
-	case 1:
-		if _, err := s.Exec(blobsSchema + fmt.Sprintf("PRAGMA user_version = %d;", schemaVersion)); err != nil {
-			s.Close()
-			return nil, fmt.Errorf("db: upgrade the schema of %s from 1 to %d: %w", path, schemaVersion, err)
+	switch {
+	case v == schemaVersion:
+	case v >= 1 && v < schemaVersion:
+		for ; v < schemaVersion; v++ {
+			if _, err := s.Exec(upgrades[v] + fmt.Sprintf("PRAGMA user_version = %d;", v+1)); err != nil {
+				s.Close()
+				return nil, fmt.Errorf("db: upgrade the schema of %s from %d to %d: %w", path, v, v+1, err)
+			}
 		}
-	case 0:
+	case v == 0:
 		if _, err := s.Exec(schema + fmt.Sprintf("PRAGMA user_version = %d;", schemaVersion)); err != nil {
 			s.Close()
 			return nil, fmt.Errorf("db: create schema in %s: %w", path, err)
@@ -463,16 +484,22 @@ func (d *DB) version(what, where string, args ...any) (Version, bool, error) {
 
 // Versions lists the versions of a file, oldest first.
 func (d *DB) Versions(fileID int64) ([]Version, error) {
-	rows, err := d.sql.Query("SELECT "+versionCols+" FROM versions WHERE file_id = ? ORDER BY first_n", fileID)
+	return d.versionsWhere(fmt.Sprintf("of file %d", fileID), "file_id = ? ORDER BY first_n", fileID)
+}
+
+// versionsWhere returns the versions a WHERE clause selects; what says
+// which in errors.
+func (d *DB) versionsWhere(what, where string, args ...any) ([]Version, error) {
+	rows, err := d.sql.Query("SELECT "+versionCols+" FROM versions WHERE "+where, args...)
 	if err != nil {
-		return nil, fmt.Errorf("db: versions of file %d: %w", fileID, err)
+		return nil, fmt.Errorf("db: versions %s: %w", what, err)
 	}
 	defer rows.Close()
 	var vs []Version
 	for rows.Next() {
 		v, err := scanVersion(rows)
 		if err != nil {
-			return nil, fmt.Errorf("db: versions of file %d: %w", fileID, err)
+			return nil, fmt.Errorf("db: versions %s: %w", what, err)
 		}
 		vs = append(vs, v)
 	}
@@ -759,4 +786,46 @@ func (d *DB) SetBlob(name string, value []byte) error {
 		return fmt.Errorf("db: set blob %s of %d bytes: %w", name, len(value), err)
 	}
 	return nil
+}
+
+// Upkeep (spec, section 13.4)
+
+// MarkExcluded notes since when files have had priority 0: from now for
+// those that have just got it, and no more for those that are back in
+// the config.
+func (d *DB) MarkExcluded(now string) error {
+	if _, err := d.sql.Exec("UPDATE files SET excluded_since = ? WHERE priority = 0 AND excluded_since IS NULL", now); err != nil {
+		return fmt.Errorf("db: mark excluded files: %w", err)
+	}
+	if _, err := d.sql.Exec("UPDATE files SET excluded_since = NULL WHERE priority > 0 AND excluded_since IS NOT NULL"); err != nil {
+		return fmt.Errorf("db: mark included files: %w", err)
+	}
+	return nil
+}
+
+// Excluded returns the files with versions that have had priority 0
+// since before, a time as excluded_since holds it.
+func (d *DB) Excluded(before string) ([]int64, error) {
+	return queryInt64s(d.sql, `SELECT f.id FROM files f
+WHERE f.priority = 0 AND f.excluded_since <= ? AND EXISTS (SELECT 1 FROM versions v WHERE v.file_id = f.id)
+ORDER BY f.id`, before)
+}
+
+// Recompressible returns the versions of backup n of regular files that
+// list a part of their own of size bytes or more not compressed at best,
+// by file.
+func (d *DB) Recompressible(n, size int64) ([]Version, error) {
+	return d.versionsWhere(fmt.Sprintf("of backup %d to compress again", n), `last_n = ? AND (mode & 61440) = 32768 AND EXISTS (
+SELECT 1 FROM version_parts vp JOIN parts p ON p.id = vp.part_id
+WHERE vp.version_id = versions.id AND p.pack IS NULL AND p.size >= ? AND NOT p.zbest)
+ORDER BY file_id`, n, size)
+}
+
+// SoleVersion returns a version of backup n of a regular file whose only
+// part is id, if there is one.
+func (d *DB) SoleVersion(id [32]byte, n int64) (Version, bool, error) {
+	return d.version("whose only part is "+short(id[:]), `last_n = ? AND (mode & 61440) = 32768
+AND id IN (SELECT version_id FROM version_parts WHERE part_id = ?)
+AND (SELECT COUNT(*) FROM version_parts x WHERE x.version_id = versions.id) = 1
+LIMIT 1`, n, id[:])
 }

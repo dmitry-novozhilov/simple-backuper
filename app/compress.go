@@ -118,15 +118,19 @@ func newEncoders(n int) (*encoders, error) {
 	return &encoders{best, fastest}, nil
 }
 
+// rawFrames, for tests, stores every frame as is, as backups before
+// section 5.1 did with what the config said not to compress.
+var rawFrames bool
+
 // compress compresses a frame of a class as chosen and measures it. It
 // returns nil when the choice is to store it as is or when it did not
 // shrink. Any goroutine may call it.
 func (b *backup) compress(ext, sig string, c compression.Choice, plain []byte) []byte {
 	enc := b.enc.best
-	switch c {
-	case compression.AsIs:
+	switch {
+	case rawFrames || c == compression.AsIs:
 		return nil
-	case compression.Probe:
+	case c == compression.Probe:
 		enc = b.enc.fastest
 	}
 	z := enc.EncodeAll(plain, nil)

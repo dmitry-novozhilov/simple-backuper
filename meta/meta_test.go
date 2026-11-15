@@ -26,6 +26,20 @@ func TestNames(t *testing.T) {
 			t.Errorf("ParsePartName accepted %q", bad)
 		}
 	}
+	if got := PackName(id); got != PartName(id)+".pack" {
+		t.Errorf("PackName: %s", got)
+	}
+	if got, ok := ParsePackName(PackName(id)); !ok || got != id {
+		t.Errorf("ParsePackName roundtrip: %x, %v", got, ok)
+	}
+	if _, ok := ParsePartName(PackName(id)); ok {
+		t.Error("ParsePartName accepted a pack")
+	}
+	for _, bad := range []string{PartName(id), PartName(id) + ".pak", "parts/01/" + full + ".pack"} {
+		if _, ok := ParsePackName(bad); ok {
+			t.Errorf("ParsePackName accepted %q", bad)
+		}
+	}
 	if got := DBName(42); got != "db/42" {
 		t.Errorf("DBName: %s", got)
 	}

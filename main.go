@@ -47,7 +47,7 @@ The configuration file is JSON with comments and trailing commas:
                    // credentials default to AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY,
                    // endpoint to AWS_ENDPOINT_URL, then s3.amazonaws.com
     "space_limit": "100G",                 // K, M, G, T; no field or empty: no limit
-    "files": {                             // paths or globs with priorities; 0 excludes
+    "files": {                             // paths or globs with priorities; 0 excludes, stored versions go a week later
         "~":         5,
         "~/.gnupg":  50,
         "~/.cache":  0,

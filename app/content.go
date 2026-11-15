@@ -218,11 +218,12 @@ func (fw *fileWriter) write(ctx context.Context, f *pframe) error {
 func (fw *fileWriter) flush(ctx context.Context) error {
 	b := fw.b
 	p := db.NewPart(crypt.Seal(b.cfg.EncPub, fw.key[:]), fw.frames)
+	p.ZBest = true // compressed by the rule of spec section 5.1
 	b.partQueued()
 	if err := b.space.ensure(ctx, p.Size, fw.out); err != nil {
 		return err
 	}
-	if err := b.up.start(ctx, p, fw.buf); err != nil {
+	if err := b.up.start(p, fw.buf); err != nil {
 		return err
 	}
 	b.partSent(p.ID)
@@ -247,9 +248,19 @@ func (fw *fileWriter) resolve(ctx context.Context) error {
 	}
 	p := fw.run.p
 	if fw.run.start > 0 || int(fw.run.n) < len(p.Frames) {
-		// A split copies on the server: the part must be there.
-		if err := fw.b.up.wait(p.ID); err != nil {
-			return err
+		// A split copies on the server: the part must be there. Once it
+		// has landed, the database knows where it lies.
+		if fw.b.up.inFlight(p.ID) {
+			if err := fw.b.up.wait(p.ID); err != nil {
+				return err
+			}
+			var ok bool
+			var err error
+			if p, ok, err = fw.b.d.Part(p.ID); err != nil {
+				return err
+			} else if !ok {
+				return fmt.Errorf("part %x landed but is not in the database", fw.run.p.ID)
+			}
 		}
 	}
 	if fw.run.start > 0 {
@@ -282,14 +293,19 @@ func (fw *fileWriter) split(ctx context.Context, p *db.Part, k int) (a, c db.Par
 		return a, c, err
 	}
 	b := fw.b
-	if err := b.st.Split(ctx, meta.PartName(p.ID), offset, meta.PartName(a.ID), meta.PartName(c.ID)); err != nil {
-		return a, c, err
+	// A part in a pack splits in the database alone: the halves stay
+	// where they are. An object of its own is copied into two, and goes
+	// once the database that lists the halves is saved.
+	if !p.Packed() {
+		if err := b.st.Split(ctx, meta.PartName(p.ID), offset, meta.PartName(a.ID), meta.PartName(c.ID)); err != nil {
+			return a, c, err
+		}
 	}
 	if err := b.d.SplitPart(p, &a, &c); err != nil {
 		return a, c, err
 	}
-	if err := b.st.Delete(ctx, meta.PartName(p.ID)); err != nil {
-		return a, c, err
+	if !p.Packed() {
+		b.later(meta.PartName(p.ID))
 	}
 	b.dict.add(&a)
 	b.dict.add(&c)

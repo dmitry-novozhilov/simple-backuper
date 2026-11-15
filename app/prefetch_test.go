@@ -24,8 +24,12 @@ import (
 // TestMain runs the tests with two compressing goroutines: enough for the
 // pool to work, where one per processor would make every backup of every
 // test allocate encoders for all of them.
+//
+// Small parts are objects of their own unless a test packs them: most
+// tests reach for the objects of parts by their names.
 func TestMain(m *testing.M) {
 	compressWorkers = min(compressWorkers, 2)
+	packThreshold = 0
 	os.Exit(m.Run())
 }
 
