@@ -16,6 +16,7 @@ import (
 // screen is one frame's worth of state.
 type screen struct {
 	v        view
+	task     *taskView // instead of v, for a command other than backup
 	phase    string
 	stopping bool
 	events   []event
@@ -49,6 +50,16 @@ func (u upScreen) busy() float64 {
 		b = max(b, float64(u.bytes)/float64(u.budget))
 	}
 	return min(b, 1)
+}
+
+// rated is what the rate is of: the bytes of a backup read, or the work
+// of a task.
+func (s *screen) rated() int64 {
+	if s.task != nil {
+		done, _ := s.task.work()
+		return done
+	}
+	return s.v.workDone
 }
 
 // work returns the bytes done and the total expected so far.

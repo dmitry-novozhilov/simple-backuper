@@ -396,7 +396,7 @@ func TestDisplayFullScreen(t *testing.T) {
 	d.start()
 	d.env.printf("a message\n")
 	d.env.errorf("first error\nsecond error\n")
-	d.key()
+	d.key('q')
 	if !cancelled || !prog.read(time.Now()).stopping {
 		t.Error("the first key press did not stop the backup")
 	}

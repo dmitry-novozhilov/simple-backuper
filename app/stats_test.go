@@ -16,7 +16,7 @@ import (
 // compression statistics of the backups.
 func TestStats(t *testing.T) {
 	bs := newBackupSite(t)
-	out, err := bs.run(bs.cfg, func(ctx context.Context, env *Env) error { return Stats(ctx, env) })
+	out, err := bs.run(bs.cfg, func(ctx context.Context, env *Env) error { return Stats(ctx, env, StatsOptions{}) })
 	if err == nil || !strings.Contains(err.Error(), "holds no backups") {
 		t.Errorf("stats of an empty storage: %v\n%s", err, out)
 	}
@@ -33,7 +33,7 @@ func TestStats(t *testing.T) {
 	bs.write("c.dat", randomBytes(22, 1050<<10))
 	bs.mustBackup(BackupOptions{})
 
-	out, err = bs.run(bs.cfg, func(ctx context.Context, env *Env) error { return Stats(ctx, env) })
+	out, err = bs.run(bs.cfg, func(ctx context.Context, env *Env) error { return Stats(ctx, env, StatsOptions{}) })
 	if err != nil {
 		t.Fatal(err)
 	}

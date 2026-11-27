@@ -30,6 +30,7 @@ Commands:
                --path <path in the backup> --to <where it goes, as with cp> [--backup <name|N>] [--write] [--verbose]
     ls         show the backups, or the versions and entries of a path: ls [<path>] [--backup <name|N>]
     stats      show by extension how the newest versions of the files compress
+               --storage instead charts the age of the oldest retained file versions by priority; no keys needed
     check      compare the storage with its database; --deep reads every part; no keys needed
     replicate  copy the most valuable groups of parts that fit into another storage: [--to <storage>] [--limit <size>],
                by default replica.storage and replica.space_limit of the config; no keys needed
@@ -110,7 +111,10 @@ func main() {
 		maxArgs = 1
 		run = func(ctx context.Context) error { opts.Path = fs.Arg(0); return app.Ls(ctx, env, opts) }
 	case "stats":
-		run = func(ctx context.Context) error { return app.Stats(ctx, env) }
+		var opts app.StatsOptions
+		fs.BoolVar(&opts.Storage, "storage", false, "show oldest retained file versions by age and priority instead of compression")
+		fs.BoolVar(&opts.TUI, "tui", false, "show progress and, with --storage, browse the report on a full screen")
+		run = func(ctx context.Context) error { return app.Stats(ctx, env, opts) }
 	case "check":
 		var opts app.CheckOptions
 		fs.BoolVar(&opts.Deep, "deep", false, "read every part and check its frames")

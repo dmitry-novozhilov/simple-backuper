@@ -13,7 +13,7 @@ import (
 	"golang.org/x/term"
 )
 
-// display shows the progress of a backup while it runs: a status line on
+// display shows the progress of a command while it runs: a status line on
 // stderr when stderr is a terminal, or with --tui a full screen on stdout.
 // While it is up, the command's own output goes through it: around the
 // status line, or into the list of events on the screen, with the errors
@@ -34,10 +34,12 @@ type display struct {
 	active      bool
 	errs        []string // full screen: error lines to print when it closes
 	lostErrs    int
-	samples     []sample   // recent work, for the rate
-	upSamples   []upSample // recent uploads, for their rate and how full they were
-	presses     int        // of q or Ctrl-C on the full screen
-	restoreTerm func()     // full screen: puts the terminal back
+	samples     []sample      // recent work, for the rate
+	upSamples   []upSample    // recent uploads, for their rate and how full they were
+	presses     int           // of q or Ctrl-C on the full screen
+	restoreTerm func()        // full screen: puts the terminal back
+	inputDone   chan struct{} // nil without raw terminal input, closed on EOF
+	report      *reportPager  // finished report shown in place of progress
 
 	quit, done chan struct{}
 	stopOnce   sync.Once
@@ -72,8 +74,8 @@ func startDisplay(env *Env, tui bool, prog *progress, cancel context.CancelFunc)
 	stderr, _ := env.err().(*os.File)
 	switch {
 	case tui:
-		if stdout == nil || !term.IsTerminal(int(stdout.Fd())) {
-			return nil, errors.New("--tui needs a terminal on stdout")
+		if err := canShow(env, tui); err != nil {
+			return nil, err
 		}
 		d := newDisplay(env, fullScreen, stdout, termSize(stdout), prog, cancel)
 		d.enterFullScreen()
@@ -85,6 +87,31 @@ func startDisplay(env *Env, tui bool, prog *progress, cancel context.CancelFunc)
 		return d, nil
 	}
 	return &display{env: env}, nil
+}
+
+// canShow fails when the full screen cannot be shown: before a command
+// asks for a password, so that it does not ask in vain.
+func canShow(env *Env, tui bool) error {
+	if !tui {
+		return nil
+	}
+	if stdout, _ := env.out().(*os.File); stdout == nil || !term.IsTerminal(int(stdout.Fd())) {
+		return errors.New("--tui needs a terminal on stdout")
+	}
+	return nil
+}
+
+// show starts the display of a task of the session: from then on the
+// output of the session goes through it, and its phases show.
+func (s *session) show(tui bool, prog *progress, cancel context.CancelFunc, title, from, to string) (*display, error) {
+	prog.startTask(title, from, to)
+	disp, err := startDisplay(s.env, tui, prog, cancel)
+	if err != nil {
+		return nil, err
+	}
+	s.env = disp.env
+	s.phase = prog.setPhase
+	return disp, nil
 }
 
 func termSize(f *os.File) func() (int, int) {
@@ -112,22 +139,26 @@ func newDisplay(env *Env, mode displayMode, out io.Writer, size func() (int, int
 }
 
 // enterFullScreen switches to the alternate screen and, when stdin is a
-// terminal, to raw input for the keys: q or Ctrl-C stops the backup.
+// terminal, to raw input for the keys: q or Ctrl-C stops the command.
 func (d *display) enterFullScreen() {
 	fmt.Fprint(d.out, "\x1b[?1049h\x1b[?25l")
 	in := int(os.Stdin.Fd())
 	var raw *term.State
 	if term.IsTerminal(in) {
-		if st, err := term.MakeRaw(in); err == nil {
-			raw = st
-			go d.readKeys(os.Stdin)
-		}
+		raw, _ = term.MakeRaw(in)
 	}
 	d.restoreTerm = func() {
 		if raw != nil {
 			term.Restore(in, raw)
 		}
 		fmt.Fprint(d.out, "\x1b[?25h\x1b[?1049l")
+	}
+	if raw != nil {
+		d.inputDone = make(chan struct{})
+		go func() {
+			defer close(d.inputDone)
+			d.readKeys(os.Stdin)
+		}()
 	}
 }
 
@@ -139,19 +170,26 @@ func (d *display) readKeys(r io.Reader) {
 			return
 		}
 		for _, c := range buf[:n] {
-			if c == 'q' || c == 'Q' || c == 3 {
-				d.key()
-			}
+			d.key(c)
 		}
 	}
 }
 
-// key stops the backup on the first press, which saves its progress, and
-// quits at once on the second.
-func (d *display) key() {
+// key stops the command on the first press, which lets a backup save
+// its progress, and quits at once on the second.
+func (d *display) key(c byte) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if !d.active {
+		return
+	}
+	if d.report != nil {
+		w, h := d.size()
+		d.report.key(c, w-1, h)
+		d.drawLocked()
+		return
+	}
+	if c != 'q' && c != 'Q' && c != 3 {
 		return
 	}
 	d.presses++
@@ -161,7 +199,11 @@ func (d *display) key() {
 		return
 	}
 	d.restoreTerm()
-	fmt.Fprintln(d.realErr, "simple-backuper: quit without saving the progress")
+	if !d.prog.isTask() {
+		fmt.Fprintln(d.realErr, "simple-backuper: quit without saving the progress")
+	} else {
+		fmt.Fprintln(d.realErr, "simple-backuper: quit")
+	}
 	os.Exit(130)
 }
 
@@ -199,12 +241,23 @@ func (d *display) drawLocked() {
 	switch d.mode {
 	case statusLine:
 		if w > 20 {
-			fmt.Fprint(d.out, "\r"+renderStatus(s, w-1).render(w-1, d.palette)+"\x1b[K")
+			l := renderStatus
+			if s.task != nil {
+				l = renderTaskStatus
+			}
+			fmt.Fprint(d.out, "\r"+l(s, w-1).render(w-1, d.palette)+"\x1b[K")
 		}
 	case fullScreen:
 		var b strings.Builder
 		b.WriteString("\x1b[H")
-		lines := renderTUI(s, w-1, h)
+		var lines []tline
+		if d.report != nil {
+			lines = d.report.draw(w-1, h)
+		} else if s.task != nil {
+			lines = renderTaskTUI(s, w-1, h)
+		} else {
+			lines = renderTUI(s, w-1, h)
+		}
 		for i, l := range lines {
 			b.WriteString(l.render(w-1, d.palette))
 			b.WriteString("\x1b[K")
@@ -217,9 +270,13 @@ func (d *display) drawLocked() {
 	}
 }
 
-// rate is the work done per second over the last half minute.
+// rate is the work done per second over the last half minute. Work
+// counted anew, a task's next stage, starts the samples anew.
 func (d *display) rate(s screen) float64 {
-	done := s.v.workDone
+	done := s.rated()
+	if n := len(d.samples); n > 0 && done < d.samples[n-1].done {
+		d.samples = d.samples[:0]
+	}
 	if n := len(d.samples); n == 0 || s.now.Sub(d.samples[n-1].at) >= time.Second {
 		d.samples = append(d.samples, sample{s.now, done})
 	}
@@ -228,7 +285,7 @@ func (d *display) rate(s screen) float64 {
 	}
 	first := d.samples[0]
 	span := s.now.Sub(first.at).Seconds()
-	if span < 2 || done < first.done {
+	if span < 2 {
 		return 0
 	}
 	return float64(done-first.done) / span

@@ -136,6 +136,7 @@ type progress struct {
 	stopping bool
 	events   []event
 	uploads  *uploadGauge // nil until the walk is about to start
+	task     *taskView    // a command other than backup, nil for a backup
 
 	scanItems, scanBytes, scanToRead atomic.Int64
 	scanToReadFiles                  atomic.Int64
@@ -191,7 +192,7 @@ func (p *progress) event(kind eventKind, path, text string) {
 func (p *progress) read(now time.Time) screen {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	s := screen{v: p.v, phase: p.phase, stopping: p.stopping, events: slices.Clone(p.events), now: now}
+	s := screen{v: p.v, task: cloneTask(p.task), phase: p.phase, stopping: p.stopping, events: slices.Clone(p.events), now: now}
 	s.v.exts = maps.Clone(p.v.exts)
 	s.scan = scanView{p.scanItems.Load(), p.scanBytes.Load(), p.scanToRead.Load(), p.scanToReadFiles.Load(), p.scanDone.Load()}
 	if g := p.uploads; g != nil {

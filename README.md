@@ -93,6 +93,7 @@ simple-backuper backup [--name <name>] [--verbose] [--tui]           make a back
 simple-backuper restore --path <path> --to <path> [--backup <name|N>] [--write] [--verbose]
 simple-backuper ls [<path>] [--backup <name|N>]                      what the backups hold
 simple-backuper stats                                                how the files compress, by extension
+simple-backuper stats --storage [--tui]                              how far file history goes back, by priority
 simple-backuper check [--deep]                                       compare the storage with its database
 simple-backuper replicate [--to <storage>] [--limit <size>]          copy the most valuable groups elsewhere
 simple-backuper rekey                                                change the password
@@ -131,6 +132,10 @@ A request the storage fails, with no answer within a minute or an error such as 
 `simple-backuper ls` lists the backups and the top level. `simple-backuper ls /home/me` shows the versions of a path and its entries with their modes, owners, sizes, mtimes and the range of backups holding them. `--backup` narrows it to what one backup held.
 
 `simple-backuper stats` shows, by extension, how the newest versions of the files compress: their number, their size, what their parts take in the storage and the ratio, then how much of the extension the backups have measured and what they do with it, compress at best or store as is, and the same for the first bytes of the files.
+
+`simple-backuper stats --storage` answers a different question: **how old is the oldest file version I still have?** Each path with a retained regular-file version counts once, at the priority recorded in the database. Age is the time since the start of the first backup holding its oldest remaining regular-file version, not the file's modification time. This includes files gone from disk, excluded files (priority 0) until their versions are removed, and versions already saved by an unfinished backup. The report reads the database, not the file objects: on a partial replica use `check` to find missing parts. No host keys or password are needed.
+
+In the overview, read **across** a priority to see file counts from youngest to oldest, or **down** an age column to compare priorities. The small charts on the right share one scale; the `all` row gives the totals. Below, each priority has a bar chart scaled to its own busiest age interval. For example, 12 in the `7-29d` column means 12 paths whose oldest retained version goes back at least 7 but less than 30 days. With `--tui` and terminal input, use `j/k` to scroll, space/`b` to page, `h/l` to pan, and `q` to close. The plain report can also be piped or saved.
 
 `simple-backuper check` compares the storage with the database and reports stray objects, lost parts and the versions they make incomplete. `--deep` reads every part and checks it against the database. It needs no keys, so it also works for a replica from any machine. It repairs nothing: the next backup cleans stray objects among the parts and drops the versions whose parts are gone.
 

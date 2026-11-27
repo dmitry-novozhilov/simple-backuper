@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -15,20 +16,61 @@ import (
 // of the others.
 const statsMinRow = 1 << 20
 
+// StatsOptions are the options of Stats.
+type StatsOptions struct {
+	Storage bool // show the age of retained file versions instead of compression
+	TUI     bool // use the full screen
+
+	prog *progress // tests: what the display would read
+}
+
 // Stats shows how the newest versions of the files compress, by extension:
 // their plaintext, what their parts take in the storage, and the ratio of
-// the frame bodies to the plaintext. Only the keys of the config are
-// needed, for the names.
-func Stats(ctx context.Context, env *Env) error {
-	s, err := openSession(ctx, env)
+// the frame bodies to the plaintext. This needs the keys of the config
+// for the names. --storage shows retained history instead, without keys.
+func Stats(ctx context.Context, env *Env, opts StatsOptions) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	s, err := newSession(ctx, env)
 	if err != nil {
 		return err
 	}
+	title := "stats"
+	if opts.Storage {
+		title = "storage stats"
+		err = s.keysFromMeta()
+	} else {
+		err = s.keysFromConfig()
+	}
+	if err != nil {
+		return err
+	}
+	prog := opts.prog
+	if prog == nil {
+		prog = newProgress()
+	}
+	disp, err := s.show(opts.TUI, prog, cancel, title, s.cfg.Storage, "")
+	if err != nil {
+		return err
+	}
+	defer disp.stop()
+	if opts.Storage {
+		return s.showStorageStats(ctx, disp)
+	}
+	return s.withStatsDB(ctx, func(d *db.DB) error {
+		return s.compressionStats(ctx, d, prog, disp)
+	})
+}
+
+// Keep the local lock only while reading the database, not while the
+// user is looking at the storage report.
+func (s *session) withStatsDB(ctx context.Context, read func(*db.DB) error) error {
 	flock, err := s.lockLocal()
 	if err != nil {
 		return err
 	}
 	defer flock.Close()
+	s.setPhase("loading the database")
 	st, err := s.state(ctx)
 	if err != nil {
 		return err
@@ -43,9 +85,15 @@ func Stats(ctx context.Context, env *Env) error {
 	defer func() {
 		d.Close()
 		if err := s.keepCopy(); err != nil {
-			env.errorf("keep a local copy of the database: %v\n", err)
+			s.env.errorf("keep a local copy of the database: %v\n", err)
 		}
 	}()
+	return read(d)
+}
+
+func (s *session) compressionStats(ctx context.Context, d *db.DB, prog *progress, disp *display) error {
+	env := s.env
+	s.setPhase("reading the newest versions")
 	files, err := d.AllFiles()
 	if err != nil {
 		return err
@@ -63,7 +111,14 @@ func Stats(ctx context.Context, env *Env) error {
 		files, plain, stored, frames int64
 	}
 	byExt := map[string]*ext{}
-	for _, c := range contents {
+	prog.taskStage("reading the names", "files", int64(len(contents)), 0)
+	for i, c := range contents {
+		if i%1000 == 0 {
+			if err := ctx.Err(); err != nil {
+				return errors.New("interrupted")
+			}
+			prog.taskDo(func(t *taskView) { t.items = int64(i) })
+		}
 		f, ok := byID[c.FileID]
 		if !ok {
 			return fmt.Errorf("version of file %d, which the database lacks", c.FileID)
@@ -126,6 +181,7 @@ func Stats(ctx context.Context, env *Env) error {
 		row(others, "", "")
 	}
 	row(total, "", "")
+	disp.stop()
 	env.printf("The newest versions of %d files, by extension:\n", total.files)
 	table(env.out(), rows, 1, 2, 3, 4, 5)
 	env.printf("ratio: frame bodies to plaintext, without the %d bytes of header and tag of each frame; 1.000 is stored as is\n", part.HeaderLen+part.TagLen)

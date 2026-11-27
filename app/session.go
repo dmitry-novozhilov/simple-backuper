@@ -34,7 +34,7 @@ type session struct {
 	signer  *crypt.Signer  // nil without keys
 	signPub [32]byte       // verifies the dumps: the signer's, or meta's word
 	workDir string         // the config's directory: database copy, local lock
-	phase   func(string)   // tells the display of backup what is going on, nil without one
+	phase   func(string)   // tells the display what is going on, nil without one
 	// uploading is the upload of the database going on, if any: it
 	// shows the failed attempts of the storage too.
 	uploading atomic.Pointer[uploadProgress]
@@ -56,7 +56,7 @@ func newSession(ctx context.Context, env *Env) (*session, error) {
 	}
 	s := &session{env: env, cfg: cfg, st: st, workDir: filepath.Dir(cfg.Path)}
 	if s3, ok := st.(*storage.S3); ok {
-		s3.Warn = func(msg string) { env.errorf("%s\n", msg) }
+		s3.Warn = func(msg string) { s.env.errorf("%s\n", msg) } // through the display once it is up
 		s3.Retry = s.retried
 	}
 	data, err := readSmall(ctx, st, meta.MetaName)
