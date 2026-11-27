@@ -66,6 +66,26 @@ func addVersion(t *testing.T, d *DB, fileID, firstN, lastN int64, ps ...Part) in
 	return v.ID
 }
 
+func TestVersionFrames(t *testing.T) {
+	d := open(t)
+	a, b := mkPart('a', 2), mkPart('b', 3)
+	addParts(t, d, a, b)
+	file, err := d.AddFile(0, []byte("f"), 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := addVersion(t, d, file, 1, 1, b, a, b)
+	if got, err := d.VersionFrames(v); err != nil || !slices.Equal(got, slices.Concat(b.Frames, a.Frames, b.Frames)) {
+		t.Fatalf("VersionFrames: %+v, %v; want the frames of b, a, b in order", got, err)
+	}
+	if _, err := d.sql.Exec("DELETE FROM parts WHERE id = ?", a.ID[:]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.VersionFrames(v); err == nil || !strings.Contains(err.Error(), "missing from parts") {
+		t.Errorf("VersionFrames with a missing part row: %v", err)
+	}
+}
+
 func TestOpen(t *testing.T) {
 	d := open(t)
 	if _, err := os.Stat(d.path); err != nil {

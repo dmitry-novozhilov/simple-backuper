@@ -17,6 +17,7 @@ import (
 type screen struct {
 	v        view
 	task     *taskView // instead of v, for a command other than backup
+	upkeep   upkeepView
 	phase    string
 	stopping bool
 	events   []event
@@ -451,15 +452,43 @@ func label(name string) seg { return seg{bold, fmt.Sprintf("%-*s", labelW, name)
 
 var indent = seg{plain, strings.Repeat(" ", labelW)}
 
+// backupPhase renders work outside the walk. The walk's fraction and ETA
+// say nothing about this work; only upkeep has its own measured progress.
+func backupPhase(s screen, w int) (tline, bool) {
+	if s.phase == "" {
+		return nil, false
+	}
+	u := s.upkeep
+	if u.deadline.IsZero() {
+		return progressBar(w, 0, green).draw(s.phase + "…"), true
+	}
+	text := []string{fmt.Sprintf("Upkeep %d/%d", u.stage, u.stages)}
+	if left := u.deadline.Sub(s.now); left > 0 {
+		text = append(text, "budget left "+fmtDur(max(left, time.Second)))
+	} else {
+		text = append(text, "budget expired")
+	}
+	var fraction float64
+	if u.unit != "" {
+		text = append(text, fmt.Sprintf("%d/%d %s", u.done, u.total, u.unit))
+		if u.total > 0 {
+			fraction = float64(u.done) / float64(u.total)
+		}
+	}
+	text = append(text, strings.TrimPrefix(s.phase, "upkeep: ")+"…")
+	return progressBar(w, fraction, green).draw(strings.Join(text, " · ")), true
+}
+
 // renderStatus is the status line: a bar of the progress, w cells wide,
 // with the figures and the current path over it.
 func renderStatus(s screen, w int) tline {
+	if line, ok := backupPhase(s, w); ok {
+		return line
+	}
 	v := &s.v
 	done, total := s.work()
 	text := []string{fmt.Sprintf("%.1f%%", s.fraction()*100)}
 	switch {
-	case s.phase != "":
-		text = append(text, s.phase+"…")
 	case !s.scan.done:
 		text = append(text, "counting…", fmt.Sprintf("%s read · %d paths", fmtSize(done), v.items))
 	default:
@@ -468,7 +497,7 @@ func renderStatus(s screen, w int) tline {
 			text = append(text, fmtSize(int64(s.rate))+"/s")
 		}
 		if eta, ok := s.eta(); ok {
-			text = append(text, "ETA "+fmtDur(eta))
+			text = append(text, "Walk ETA "+fmtDur(eta))
 		}
 		text = append(text, fmt.Sprintf("%d of %d paths", v.items, max(s.scan.items, v.items)))
 	}
@@ -477,9 +506,8 @@ func renderStatus(s screen, w int) tline {
 	if path == "" {
 		path = v.path
 	}
-	// The bar leaves a cell at each end, the separator takes three. A
-	// phase is not about the file last read.
-	if room := w - 2 - utf8.RuneCountInString(line) - 3; room > 10 && path != "" && s.phase == "" {
+	// The bar leaves a cell at each end, the separator takes three.
+	if room := w - 2 - utf8.RuneCountInString(line) - 3; room > 10 && path != "" {
 		line += " · " + shorten(path, room)
 	}
 	return progressBar(w, s.fraction(), green).draw(line)
@@ -544,23 +572,24 @@ func renderTUI(s screen, w, h int) []tline {
 
 	// Progress, the bars as wide as the screen
 	bw := max(10, w-labelW)
-	done, total := s.work()
-	text := []string{fmt.Sprintf("%.1f%%", s.fraction()*100)}
-	switch {
-	case s.phase != "":
-		text = append(text, s.phase+"…")
-	case !s.scan.done:
-		text = append(text, "counting…", fmt.Sprintf("%s read · %d paths, %d counted so far", fmtSize(done), v.items, s.scan.items))
-	default:
-		if eta, ok := s.eta(); ok {
-			text = append(text, "ETA "+fmtDur(eta))
+	line, inPhase := backupPhase(s, bw)
+	if !inPhase {
+		done, total := s.work()
+		text := []string{fmt.Sprintf("%.1f%%", s.fraction()*100)}
+		if !s.scan.done {
+			text = append(text, "counting…", fmt.Sprintf("%s read · %d paths, %d counted so far", fmtSize(done), v.items, s.scan.items))
+		} else {
+			if eta, ok := s.eta(); ok {
+				text = append(text, "Walk ETA "+fmtDur(eta))
+			}
+			if s.rate > 0 {
+				text = append(text, fmtSize(int64(s.rate))+"/s")
+			}
+			text = append(text, fmt.Sprintf("%s of %s to read · %d of %d paths", fmtSize(done), fmtSize(total), v.items, max(s.scan.items, v.items)))
 		}
-		if s.rate > 0 {
-			text = append(text, fmtSize(int64(s.rate))+"/s")
-		}
-		text = append(text, fmt.Sprintf("%s of %s to read · %d of %d paths", fmtSize(done), fmtSize(total), v.items, max(s.scan.items, v.items)))
+		line = progressBar(bw, s.fraction(), green).draw(strings.Join(text, " · "))
 	}
-	add(append(tline{label("Progress")}, progressBar(bw, s.fraction(), green).draw(strings.Join(text, " · "))...))
+	add(append(tline{label("Progress")}, line...))
 	add(nil)
 
 	// Totals
@@ -610,7 +639,12 @@ func renderTUI(s screen, w, h int) []tline {
 
 	// The file being read
 	l = tline{label("Now")}
-	if v.file != "" {
+	if inPhase {
+		l.add(plain, "%s", s.phase)
+		add(l)
+		add(nil)
+		add(nil)
+	} else if v.file != "" {
 		l.add(plain, "%s", shorten(v.file, bw))
 		add(l)
 		add(append(tline{indent}, fileMap(v, bw).draw(fmt.Sprintf("%s of %s", fmtSize(v.fileRead), fmtSize(v.fileSize)))...))

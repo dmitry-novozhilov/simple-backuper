@@ -31,6 +31,9 @@ func (b *backup) begin(name string, now time.Time) error {
 	if k := len(backups); k > 0 && backups[k-1].Finished == "" {
 		last := backups[k-1]
 		b.n, b.name, b.resumed = last.N, last.Name, true
+		if b.unseen, err = b.d.VersionIDsEndingAt(b.n); err != nil {
+			return err
+		}
 		b.env.printf("Continuing backup %d %q, started at %s and interrupted\n", b.n, b.name, last.Started)
 		if name != "" && name != last.Name {
 			b.env.errorf("the name %q is not used: the backup continued keeps its own\n", name)
@@ -179,14 +182,40 @@ func (b *backup) undo(ctx context.Context, v db.Version) (db.Version, bool, erro
 	if err := b.up.drain(); err != nil {
 		return db.Version{}, false, err
 	}
-	if v.FirstN == b.n {
-		if _, err := b.dropVersion(ctx, v.ID); err != nil {
-			return db.Version{}, false, err
-		}
-	} else if err := b.d.ExtendVersion(v.ID, b.n-1); err != nil {
+	if err := b.undoVersion(ctx, v); err != nil {
 		return db.Version{}, false, err
 	}
 	return b.d.LatestVersion(v.FileID)
+}
+
+func (b *backup) undoVersion(ctx context.Context, v db.Version) error {
+	if v.FirstN == b.n {
+		_, err := b.dropVersion(ctx, v.ID)
+		return err
+	}
+	return b.d.ExtendVersion(v.ID, b.n-1)
+}
+
+// undoMissing runs after the resumed walk and its uploads are done.
+// Entries only seen before the interruption may have gone away or
+// become excluded. Keep their history, but not their membership in n.
+func (b *backup) undoMissing(ctx context.Context) error {
+	for _, id := range b.unseen {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		v, ok, err := b.d.VersionByID(id)
+		if err != nil {
+			return err
+		}
+		if ok && v.LastN == b.n {
+			if err := b.undoVersion(ctx, v); err != nil {
+				return err
+			}
+		}
+	}
+	b.unseen = nil
+	return nil
 }
 
 // dropVersion deletes a version and the objects of the parts only it

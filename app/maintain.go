@@ -48,7 +48,9 @@ type upkeep struct {
 }
 
 func (b *backup) maintain(ctx context.Context) error {
-	b.deadline = time.Now().Add(upkeepBudget(time.Since(b.live.started)))
+	now := time.Now()
+	b.deadline = now.Add(upkeepBudget(now.Sub(b.live.started)))
+	defer b.prog.endUpkeep()
 	b.rd = b.chunker.NewReader(nil)
 	stages := []struct {
 		phase string
@@ -59,8 +61,8 @@ func (b *backup) maintain(ctx context.Context) error {
 		{"packing small parts", b.packSmall},
 		{"compressing old parts again", b.recompress},
 	}
-	for _, st := range stages {
-		b.prog.setPhase("upkeep: " + st.phase)
+	for i, st := range stages {
+		b.prog.upkeepStage(b.deadline, i+1, len(stages), st.phase)
 		done, err := st.run(ctx)
 		if err != nil {
 			return err
@@ -71,7 +73,6 @@ func (b *backup) maintain(ctx context.Context) error {
 			break
 		}
 	}
-	b.prog.setPhase("")
 	return nil
 }
 
@@ -90,6 +91,7 @@ func (b *backup) dropExcluded(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	b.prog.upkeepPlan(len(ids), "paths")
 	if len(ids) > 0 {
 		b.say(evUpkeep, "", "%d paths left out of the config for over a week: deleting their versions", len(ids))
 	}
@@ -113,6 +115,7 @@ func (b *backup) dropExcluded(ctx context.Context) (bool, error) {
 		b.say(evDeleted, path, "%d versions deleted, %s freed: left out of the config for over a week", len(vs), fmtSize(freed))
 		b.upkeep.excludedFiles++
 		b.upkeep.excludedVersions += len(vs)
+		b.prog.upkeepAdvance(1)
 		if err := b.maybeCheckpoint(ctx); err != nil {
 			return false, err
 		}
@@ -127,6 +130,7 @@ func (b *backup) compactPacks(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	b.prog.upkeepPlan(len(packs), "packs")
 	if len(packs) > 0 {
 		b.say(evUpkeep, "", "%d packs a quarter empty or more: compacting", len(packs))
 	}
@@ -137,6 +141,7 @@ func (b *backup) compactPacks(ctx context.Context) (bool, error) {
 		if err := b.compact(ctx, k); err != nil {
 			return false, err
 		}
+		b.prog.upkeepAdvance(1)
 		if err := b.maybeCheckpoint(ctx); err != nil {
 			return false, err
 		}
@@ -201,6 +206,7 @@ func (b *backup) packSmall(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	b.prog.upkeepPlan(len(parts), "parts")
 	if len(parts) > 0 {
 		b.say(evUpkeep, "", "%d small parts are objects of their own: packing them", len(parts))
 	}
@@ -223,9 +229,11 @@ func (b *backup) packSmall(ctx context.Context) (bool, error) {
 		}
 		pw.add(*p, np, data)
 		if pw.full() || i == len(parts)-1 {
+			count := len(pw.entries)
 			if _, err := pw.write(ctx, nil); err != nil {
 				return false, err
 			}
+			b.prog.upkeepAdvance(count)
 			if err := b.maybeCheckpoint(ctx); err != nil {
 				return false, err
 			}
@@ -402,6 +410,7 @@ func (b *backup) recompress(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	b.prog.upkeepPlan(len(vs), "files checked")
 	if len(vs) > 0 {
 		b.say(evUpkeep, "", "%d files have parts that older backups compressed less: compressing them again", len(vs))
 	}
@@ -417,6 +426,7 @@ func (b *backup) recompress(ctx context.Context) (bool, error) {
 		if !done {
 			return false, nil
 		}
+		b.prog.upkeepAdvance(1)
 	}
 	_, err = pw.write(ctx, nil)
 	return err == nil, err
@@ -425,6 +435,9 @@ func (b *backup) recompress(ctx context.Context) (bool, error) {
 // recompressFile reads a file and compresses again its parts that need
 // it. It reports false when the budget ran out.
 func (b *backup) recompressFile(ctx context.Context, v db.Version, pw *packWriter) (bool, error) {
+	if ok, err := b.more(ctx); !ok || err != nil {
+		return false, err
+	}
 	path, f, err := b.openSame(v)
 	if err != nil || f == nil {
 		return true, err
@@ -437,6 +450,9 @@ func (b *backup) recompressFile(ctx context.Context, v db.Version, pw *packWrite
 	b.rd.Reset(f)
 	ext, sig := compression.Ext(path), ""
 	for _, id := range ids {
+		if ok, err := b.more(ctx); !ok || err != nil {
+			return false, err
+		}
 		p, ok, err := b.d.Part(id)
 		if err != nil {
 			return false, err

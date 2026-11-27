@@ -137,10 +137,20 @@ type progress struct {
 	events   []event
 	uploads  *uploadGauge // nil until the walk is about to start
 	task     *taskView    // a command other than backup, nil for a backup
+	upkeep   upkeepView
 
 	scanItems, scanBytes, scanToRead atomic.Int64
 	scanToReadFiles                  atomic.Int64
 	scanDone                         atomic.Bool
+}
+
+// upkeepView counts the current stage, not the whole maintenance backlog:
+// later stages can depend on the changes the current one makes.
+type upkeepView struct {
+	deadline      time.Time
+	stage, stages int
+	done, total   int
+	unit          string
 }
 
 func newProgress() *progress { return &progress{} }
@@ -153,10 +163,39 @@ func (p *progress) set(v view) {
 
 func (p *progress) setPhase(phase string) {
 	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.setPhaseLocked(phase)
+}
+
+func (p *progress) setPhaseLocked(phase string) {
 	p.phase = phase
 	if p.onPhase != nil {
 		p.onPhase(phase)
 	}
+}
+
+func (p *progress) upkeepStage(deadline time.Time, stage, stages int, phase string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.upkeep = upkeepView{deadline: deadline, stage: stage, stages: stages}
+	p.setPhaseLocked("upkeep: " + phase)
+}
+
+func (p *progress) upkeepPlan(total int, unit string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.upkeep.total, p.upkeep.unit = total, unit
+}
+
+func (p *progress) upkeepAdvance(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.upkeep.done += n
+}
+
+func (p *progress) endUpkeep() {
+	p.mu.Lock()
+	p.upkeep = upkeepView{}
 	p.mu.Unlock()
 }
 
@@ -192,7 +231,7 @@ func (p *progress) event(kind eventKind, path, text string) {
 func (p *progress) read(now time.Time) screen {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	s := screen{v: p.v, task: cloneTask(p.task), phase: p.phase, stopping: p.stopping, events: slices.Clone(p.events), now: now}
+	s := screen{v: p.v, task: cloneTask(p.task), upkeep: p.upkeep, phase: p.phase, stopping: p.stopping, events: slices.Clone(p.events), now: now}
 	s.v.exts = maps.Clone(p.v.exts)
 	s.scan = scanView{p.scanItems.Load(), p.scanBytes.Load(), p.scanToRead.Load(), p.scanToReadFiles.Load(), p.scanDone.Load()}
 	if g := p.uploads; g != nil {

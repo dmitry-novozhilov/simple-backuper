@@ -97,6 +97,34 @@ func unpackFrames(b []byte) ([]Frame, error) {
 	return fs, nil
 }
 
+// VersionFrames returns the records of the frames of a version's parts
+// in file order, including repeated parts. It needs no part bodies.
+func (d *DB) VersionFrames(id int64) ([]Frame, error) {
+	rows, err := d.sql.Query(`SELECT vp.part, p.frames FROM version_parts vp
+LEFT JOIN parts p ON p.n = vp.part WHERE vp.version_id = ? ORDER BY vp.pos`, id)
+	if err != nil {
+		return nil, fmt.Errorf("db: frames of version %d: %w", id, err)
+	}
+	defer rows.Close()
+	var frames []Frame
+	for rows.Next() {
+		var n int64
+		var blob []byte
+		if err := rows.Scan(&n, &blob); err != nil {
+			return nil, fmt.Errorf("db: frames of version %d: %w", id, err)
+		}
+		if blob == nil {
+			return nil, fmt.Errorf("db: version %d lists part %d, which is missing from parts", id, n)
+		}
+		fs, err := unpackFrames(blob)
+		if err != nil {
+			return nil, fmt.Errorf("db: frames of part %d in version %d: %w", n, id, err)
+		}
+		frames = append(frames, fs...)
+	}
+	return frames, rows.Err()
+}
+
 // partSelect reads parts, the alias p, with the ids of their packs.
 const partSelect = "SELECT p.id, p.key, p.seq, p.wrapped, p.key_sealed, p.size, p.frames, p.group_seq, k.id, p.pack_offset, p.zbest FROM parts p LEFT JOIN packs k ON k.n = p.pack "
 

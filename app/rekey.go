@@ -13,6 +13,13 @@ import (
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 )
 
+// RekeyOptions are the options of Rekey.
+type RekeyOptions struct {
+	TUI bool // show the progress on a full screen instead of a status line
+
+	prog *progress // tests: what the display would read
+}
+
 // Rekey changes the password (spec, section 10): every part key and the
 // host key are sealed to the new keys, the dump and meta are signed by
 // them. Parts, hashes and names stay. Every other host of the storage
@@ -26,7 +33,12 @@ import (
 // left to be named in meta. Until meta is written the older dumps stay,
 // under the current password, and the database is not kept on this host:
 // another command would take it for that of the current keys.
-func Rekey(ctx context.Context, env *Env) error {
+func Rekey(ctx context.Context, env *Env, opts RekeyOptions) error {
+	if err := canShow(env, opts.TUI); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	s, err := newSession(ctx, env)
 	if err != nil {
 		return err
@@ -60,6 +72,17 @@ func Rekey(ctx context.Context, env *Env) error {
 	}
 	signer := crypt.NewSigner(secrets.SignSeed)
 
+	prog := opts.prog
+	if prog == nil {
+		prog = newProgress()
+	}
+	disp, err := s.show(opts.TUI, prog, cancel, "rekey", s.cfg.Storage, "")
+	if err != nil {
+		return err
+	}
+	defer disp.stop()
+	env = s.env
+	var finishing bool
 	flock, err := s.lockLocal()
 	if err != nil {
 		return err
@@ -76,6 +99,7 @@ func Rekey(ctx context.Context, env *Env) error {
 	}
 	var saved int64 // the full dump that holds the database now
 	if !st.empty() {
+		s.setPhase("loading the database")
 		// From the storage, whose signature tells whether a rekey cut
 		// short has sealed it already, not from a local copy.
 		dropCopies(s.workDir)
@@ -88,7 +112,7 @@ func Rekey(ctx context.Context, env *Env) error {
 			d, err = s.loadDB(ctx, st)
 			switch {
 			case err == nil:
-				env.printf("The database is already sealed to the new password, finishing\n")
+				finishing = true
 			case errors.As(err, &bad):
 				s.signPub = current
 				return cutByOther(s.cfg.Storage, st.dumps)
@@ -99,6 +123,7 @@ func Rekey(ctx context.Context, env *Env) error {
 		}
 		saved = st.newest().n
 		if !resumed {
+			s.setPhase("sealing the keys to the new password")
 			if err := reseal(d, old, secrets); err != nil {
 				d.Close()
 				return err
@@ -120,6 +145,7 @@ func Rekey(ctx context.Context, env *Env) error {
 			return err
 		}
 	}
+	s.setPhase("writing " + meta.MetaName)
 	hk := s.hk.Bytes()
 	signPub := signer.Public()
 	m := &meta.Meta{Format: meta.Format, KDF: kdf, CDC: s.meta.CDC, SignPub: signPub[:], HKSealed: crypt.Seal(secrets.EncPub, hk[:])}
@@ -133,6 +159,7 @@ func Rekey(ctx context.Context, env *Env) error {
 	if saved > 0 {
 		// The other dumps and the deltas are signed by the old key:
 		// useless now.
+		s.setPhase("deleting the dumps the old keys signed")
 		objs, err := s.st.List(ctx, meta.DBPrefix)
 		if err != nil {
 			env.errorf("list the dumps the old keys signed: %v\n", err)
@@ -150,6 +177,10 @@ func Rekey(ctx context.Context, env *Env) error {
 	}
 	if err := config.WriteKeys(s.cfg.Path, secrets.EncPub, secrets.SignSeed, hk); err != nil {
 		return fmt.Errorf("%w; the storage is rekeyed, connect writes the keys again", err)
+	}
+	disp.stop()
+	if finishing {
+		env.printf("The database was already sealed to the new password: a rekey cut short is finished\n")
 	}
 	env.printf("Storage %s is sealed to the new password, the keys are in %s.\n", s.cfg.Storage, s.cfg.Path)
 	env.printf("Every other host of this storage must remove enc_pub, sign_seed and hk from its config and run connect with the new password.\n")

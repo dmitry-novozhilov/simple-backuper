@@ -12,6 +12,8 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/dmitry-novozhilov/simple-backuper/app"
@@ -24,18 +26,26 @@ const usage = `Usage: simple-backuper <command> [options]
 Commands:
     init       create a storage: asks for a password, writes meta and adds the keys to the config
     connect    join an existing storage by its password and add the keys to the config
-    backup     back up the files of the config; options: --name <name>, --verbose, --tui
-               shows its progress on a terminal, saves it as it goes and continues an interrupted backup
+    backup     back up the files of the config; options: --name <name>, --verbose
+               saves its progress as it goes and continues an interrupted backup
     restore    put a path of a backup back on disk, by the password; nothing is written without --write
                --path <path in the backup> --to <where it goes, as with cp> [--backup <name|N>] [--write] [--verbose]
     ls         show the backups, or the versions and entries of a path: ls [<path>] [--backup <name|N>]
     stats      show by extension how the newest versions of the files compress
                --storage instead charts the age of the oldest retained file versions by priority; no keys needed
-    check      compare the storage with its database; --deep reads every part; no keys needed
+    check      compare the storage with its database; no keys needed
+               --deep reads every part and checks it against the database
+               --decrypt, by the password, also decrypts every part, as restore would
+               --sample <percent> reads that share of the parts, the next ones each time
+               --disk also compares configured files on disk with the newest finished backup (needs keys)
+               --backup <name|N> selects a finished backup for --disk
     replicate  copy the most valuable groups of parts that fit into another storage: [--to <storage>] [--limit <size>],
                by default replica.storage and replica.space_limit of the config; no keys needed
     rekey      change the password: reseal the keys and sign anew; other hosts then connect again
     version    print the version
+
+Every command but init, connect and ls shows its progress on a status line when stderr is a terminal,
+or with --tui on a full screen, where q stops it.
 
 Options:
     --config <path>    configuration file, default ~/.simple-backuper/config;
@@ -104,6 +114,7 @@ func main() {
 		fs.StringVar(&opts.To, "to", "", "what the path becomes on disk")
 		fs.BoolVar(&opts.Write, "write", false, "write; without it only report")
 		fs.BoolVar(&opts.Verbose, "verbose", false, "report the nodes that need nothing too")
+		fs.BoolVar(&opts.TUI, "tui", false, "show the progress on a full screen")
 		run = func(ctx context.Context) error { return app.Restore(ctx, env, opts) }
 	case "ls":
 		var opts app.LsOptions
@@ -118,14 +129,29 @@ func main() {
 	case "check":
 		var opts app.CheckOptions
 		fs.BoolVar(&opts.Deep, "deep", false, "read every part and check its frames")
+		fs.BoolVar(&opts.Decrypt, "decrypt", false, "as --deep, and decrypt every part, by the password")
+		fs.BoolVar(&opts.Disk, "disk", false, "also compare the configured paths on disk with a finished backup")
+		fs.StringVar(&opts.Backup, "backup", "", "name or number of the backup for --disk, newest finished by default")
+		fs.Func("sample", "percent of the parts for --deep or --decrypt to read", func(v string) error {
+			p, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 64)
+			if err != nil || !(p > 0 && p <= 100) {
+				return errors.New("want a percent, more than 0 and at most 100")
+			}
+			opts.Sample = p
+			return nil
+		})
+		fs.BoolVar(&opts.TUI, "tui", false, "show the progress on a full screen")
 		run = func(ctx context.Context) error { return app.Check(ctx, env, opts) }
 	case "replicate":
 		var opts app.ReplicateOptions
 		fs.StringVar(&opts.To, "to", "", "the destination storage, replica.storage of the config by default")
 		fs.StringVar(&opts.Limit, "limit", "", "size limit of the destination, replica.space_limit by default")
+		fs.BoolVar(&opts.TUI, "tui", false, "show the progress on a full screen")
 		run = func(ctx context.Context) error { return app.Replicate(ctx, env, opts) }
 	case "rekey":
-		run = func(ctx context.Context) error { return app.Rekey(ctx, env) }
+		var opts app.RekeyOptions
+		fs.BoolVar(&opts.TUI, "tui", false, "show the progress on a full screen")
+		run = func(ctx context.Context) error { return app.Rekey(ctx, env, opts) }
 	default:
 		fmt.Fprintf(os.Stderr, "simple-backuper: unknown command %q\n%s", name, usage)
 		os.Exit(2)

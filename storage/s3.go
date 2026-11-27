@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -227,17 +228,125 @@ func (s *S3) Get(ctx context.Context, name string, offset, length int64) (io.Rea
 	if err != nil {
 		return nil, fmt.Errorf("storage: get %s at %d, %d bytes: %w", s.at(name), offset, length, err)
 	}
+	body, size, etag, err := s.open(ctx, name, key, opts)
+	if err != nil {
+		return nil, err
+	}
+	end := int64(-1)
+	if length > 0 {
+		end = offset + length - 1
+	}
+	return &resumed{s: s, ctx: ctx, name: name, key: key, body: body, from: offset, end: end, size: size, etag: etag}, nil
+}
+
+// open sends the GET of an object or of a range of it, and returns the
+// body with its length and the ETag of the object.
+func (s *S3) open(ctx context.Context, name, key string, opts minio.GetObjectOptions) (io.ReadCloser, int64, string, error) {
 	// One GET, so that a missing object fails here. Not the HEAD that
 	// GetObject starts with: the answer to it has no body, and a refusal
 	// comes as a bare "Access Denied." whatever the server's reason.
-	body, _, _, err := minio.Core{Client: s.c}.GetObject(ctx, s.bucket, key, opts)
+	body, info, _, err := minio.Core{Client: s.c}.GetObject(ctx, s.bucket, key, opts)
 	if err != nil {
 		if isNoSuchKey(err) {
-			return nil, notFound(s.at(name))
+			return nil, 0, "", notFound(s.at(name))
 		}
-		return nil, fmt.Errorf("storage: get %s at %d, %d bytes: %w", s.at(name), offset, length, err)
+		return nil, 0, "", fmt.Errorf("storage: get %s, range %q: %w", s.at(name), opts.Header().Get("Range"), err)
 	}
-	return body, nil
+	return body, info.Size, info.ETag, nil
+}
+
+// resumeWait is the pause before asking again for the rest of a body that
+// broke off, times the attempt. A variable for the tests.
+var resumeWait = time.Second
+
+// resumed is the body of a GET that outlives its connection. The client
+// sends a request again until the answer starts, and no further: a
+// connection reset in the middle of a body would otherwise fail a read of
+// hours. When the body breaks off, resumed asks for the rest of the range
+// from where it stopped, of the same object by its ETag, up to attempts
+// times in a row without a byte read.
+type resumed struct {
+	s         *S3
+	ctx       context.Context
+	name, key string
+	body      io.ReadCloser
+	from, end int64 // the range asked for; end < 0: to the end of the object
+	size      int64 // of the body as first answered
+	etag      string
+	pos       int64 // bytes read
+	failed    int   // attempts in a row that read nothing
+}
+
+func (r *resumed) Read(p []byte) (int, error) {
+	for {
+		if r.body == nil {
+			if err := r.reopen(); err != nil {
+				return 0, err
+			}
+		}
+		n, err := r.body.Read(p)
+		r.pos += int64(n)
+		if n > 0 {
+			r.failed = 0
+		}
+		// An end before the length the answer promised is a break too.
+		if err == nil || err == io.EOF && r.pos >= r.size || r.ctx.Err() != nil {
+			return n, err
+		}
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+		r.body.Close()
+		r.body = nil
+		if r.failed++; r.failed >= attempts {
+			return n, fmt.Errorf("storage: get %s: after %d of %d bytes: %w", r.s.at(r.name), r.pos, r.size, err)
+		}
+		r.s.retry(Retry{Request: "GET s3://" + r.s.bucket + "/" + r.key, Attempt: r.failed, Of: attempts,
+			Why: fmt.Sprintf("after %d of %d bytes: %v", r.pos, r.size, err)})
+		if n > 0 {
+			return n, nil
+		}
+	}
+}
+
+// reopen asks for what is left of the range.
+func (r *resumed) reopen() error {
+	select {
+	case <-time.After(resumeWait * time.Duration(r.failed)):
+	case <-r.ctx.Done():
+		return r.ctx.Err()
+	}
+	var opts minio.GetObjectOptions
+	start := r.from + r.pos
+	var err error
+	if r.end < 0 {
+		err = opts.SetRange(start, 0)
+	} else {
+		err = opts.SetRange(start, r.end)
+	}
+	if err == nil && r.etag != "" {
+		err = opts.SetMatchETag(r.etag)
+	}
+	if err != nil {
+		return fmt.Errorf("storage: get %s from byte %d: %w", r.s.at(r.name), start, err)
+	}
+	body, size, _, err := r.s.open(r.ctx, r.name, r.key, opts)
+	if err != nil {
+		return err
+	}
+	if size != r.size-r.pos {
+		body.Close()
+		return fmt.Errorf("storage: get %s from byte %d: the server answered with %d bytes, want the %d left", r.s.at(r.name), start, size, r.size-r.pos)
+	}
+	r.body = body
+	return nil
+}
+
+func (r *resumed) Close() error {
+	if r.body == nil {
+		return nil
+	}
+	return r.body.Close()
 }
 
 func (s *S3) Delete(ctx context.Context, name string) error {

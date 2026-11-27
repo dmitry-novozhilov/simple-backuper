@@ -291,7 +291,7 @@ func TestRekey(t *testing.T) {
 	}
 	before := bs.keys(bs.cfg)
 
-	out, err := bs.run(bs.cfg, Rekey, testPassword, "fresh", "fresh")
+	out, err := bs.run(bs.cfg, rekey, testPassword, "fresh", "fresh")
 	if err != nil {
 		t.Fatalf("rekey: %v\n%s\n%s", err, out, bs.errs.String())
 	}
@@ -357,11 +357,11 @@ func TestRekey(t *testing.T) {
 	}
 	sameTree(t, bs.data, to)
 	// A wrong current password, and a storage with no backups yet.
-	if _, err := bs.run(bs.cfg, Rekey, "wrong", "x", "x"); err == nil || !strings.Contains(err.Error(), "wrong password") {
+	if _, err := bs.run(bs.cfg, rekey, "wrong", "x", "x"); err == nil || !strings.Contains(err.Error(), "wrong password") {
 		t.Errorf("rekey with a wrong password: %v", err)
 	}
 	empty := newBackupSite(t)
-	if _, err := empty.run(empty.cfg, Rekey, testPassword, "other", "other"); err != nil {
+	if _, err := empty.run(empty.cfg, rekey, testPassword, "other", "other"); err != nil {
 		t.Errorf("rekey of an empty storage: %v", err)
 	}
 	empty.write("x", []byte("x"))

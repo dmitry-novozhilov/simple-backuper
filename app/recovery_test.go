@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -153,21 +155,10 @@ func FuzzBackupResume(f *testing.F) {
 }
 
 func TestBackupCrashRecovery(t *testing.T) {
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, point := range []string{"after-delta", "after-split", "during-dump", "after-dump"} {
 		t.Run(point, func(t *testing.T) {
 			bs, original := recoverySite(t, 27)
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, exe, "-test.run=^TestBackupRecoveryChild$", "--", recoveryChildArg, bs.cfg, point)
-			out, err := cmd.CombinedOutput()
-			var exit *exec.ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() != recoveryCrashExit {
-				t.Fatalf("child missed the crash point: %v\n%s", err, out)
-			}
+			bs.crashBackup(2, recoveryNext, point)
 			if locks := bs.objects(meta.LockName); len(locks) != 1 {
 				t.Fatalf("crash did not leave the storage lock: %v", locks)
 			}
@@ -194,40 +185,80 @@ func TestBackupCrashRecovery(t *testing.T) {
 	}
 }
 
+func (bs *bsite) crashBackup(n int64, name, point string) string {
+	t := bs.t
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestBackupRecoveryChild$", "--",
+		recoveryChildArg, bs.cfg, point, strconv.FormatInt(n, 10), name,
+		fmt.Sprintf("%d %d %d", packThreshold, packTarget, maxPartLen))
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != recoveryCrashExit {
+		t.Fatalf("child missed crash point %q of backup %d: %v\n%s", point, n, err, out)
+	}
+	return string(out)
+}
+
 // TestBackupRecoveryChild runs only in the subprocess. os.Exit at the
 // injected point bypasses all defers, leaving the real locks, work DB
 // and storage objects for the parent to recover.
 func TestBackupRecoveryChild(t *testing.T) {
 	i := slices.Index(os.Args, recoveryChildArg)
-	if i == -1 || len(os.Args) != i+3 {
+	if i == -1 {
 		t.Skip("subprocess helper")
 	}
-	packing(t, 16<<10, 64<<10)
+	if len(os.Args) != i+6 {
+		t.Fatal("want config, crash point, backup number and name, packing and part limits")
+	}
+	n, err := strconv.ParseInt(os.Args[i+3], 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var threshold, target int64
+	var partLimit int
+	if _, err := fmt.Sscan(os.Args[i+5], &threshold, &target, &partLimit); err != nil {
+		t.Fatal(err)
+	}
+	packing(t, threshold, target)
+	testPartLimit(t, partLimit)
 	env := &Env{
 		ConfigPath: os.Args[i+1],
 		wrap: func(st storage.Backend) storage.Backend {
-			return crashStore{st, os.Args[i+2]}
+			return &crashStore{Backend: st, point: os.Args[i+2], n: n}
 		},
 	}
-	err := Backup(context.Background(), env, BackupOptions{Name: recoveryNext, checkpointEvery: -1})
+	err = Backup(context.Background(), env, BackupOptions{Name: os.Args[i+4], checkpointEvery: -1})
 	t.Fatalf("backup returned instead of crashing: %v", err)
 }
 
 type crashStore struct {
 	storage.Backend
-	point string
+	point  string
+	n      int64
+	deltas int // checkpoints by this attempt, not the chain's absolute index
 }
 
-func (s crashStore) Put(ctx context.Context, name string, r io.Reader, size int64) error {
-	final := name == meta.DBName(2)
+func (s *crashStore) Put(ctx context.Context, name string, r io.Reader, size int64) error {
+	final := name == meta.DBName(s.n)
 	if final && s.point == "during-dump" {
 		r = &crashDumpReader{r: r}
 	}
 	err := s.Backend.Put(ctx, name, r, size)
 	if err == nil {
-		_, _, n, delta := meta.ParseDeltaName(name)
-		if final && s.point == "after-dump" || delta && n == 2 && s.point == "after-delta" {
+		if final && s.point == "after-dump" {
 			os.Exit(recoveryCrashExit)
+		}
+		if _, _, _, delta := meta.ParseDeltaName(name); delta && s.point == "after-delta" {
+			s.deltas++
+			if s.deltas == 2 {
+				os.Exit(recoveryCrashExit)
+			}
 		}
 	}
 	return err
@@ -249,7 +280,7 @@ func (r *crashDumpReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (s crashStore) Split(ctx context.Context, src string, off int64, a, b string) error {
+func (s *crashStore) Split(ctx context.Context, src string, off int64, a, b string) error {
 	err := s.Backend.Split(ctx, src, off, a, b)
 	if err == nil && s.point == "after-split" {
 		os.Exit(recoveryCrashExit)

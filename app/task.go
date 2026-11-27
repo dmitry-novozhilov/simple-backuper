@@ -77,6 +77,47 @@ func (p *progress) taskStage(stage, unit string, items, bytes int64) {
 	p.setPhase("")
 }
 
+// taskAt names the item at hand.
+func (p *progress) taskAt(current string) {
+	p.taskDo(func(t *taskView) { t.current = current })
+}
+
+// taskBytes counts bytes of the item at hand as done.
+func (p *progress) taskBytes(n int64) {
+	p.taskDo(func(t *taskView) {
+		t.bytes += n
+		t.lapBytes += n
+	})
+}
+
+// taskItem counts the item at hand as done, with its bytes not counted
+// yet.
+func (p *progress) taskItem(bytes int64) {
+	now := time.Now()
+	p.taskDo(func(t *taskView) {
+		t.bytes += bytes
+		t.items++
+		t.fit.add(t.lapBytes+bytes, now.Sub(t.lap))
+		t.lap, t.lapBytes = now, 0
+	})
+}
+
+// taskFigure adds n to a named figure, which shows from then on;
+// alarm makes it red when not 0.
+func (p *progress) taskFigure(name string, n int64, alarm bool) {
+	p.taskDo(func(t *taskView) { t.figure(name, n, alarm) })
+}
+
+func (t *taskView) figure(name string, n int64, alarm bool) {
+	for i := range t.figures {
+		if t.figures[i].name == name {
+			t.figures[i].n += n
+			return
+		}
+	}
+	t.figures = append(t.figures, figure{name, n, alarm})
+}
+
 // work is what measures the stage: its bytes when it has any, else its
 // items.
 func (t *taskView) work() (done, total int64) {

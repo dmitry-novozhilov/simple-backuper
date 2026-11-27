@@ -1,4 +1,4 @@
-# Targets: test (vet, gofmt, tests), race, cover, build, install, uninstall, clean,
+# Targets: test (vet, gofmt, tests), race, cover, fuzz, build, install, uninstall, clean,
 # test-s3 (the S3 tests against Garage and RustFS, see scripts/test-s3.sh).
 #
 # make install puts the binary into the first directory of $PATH that is
@@ -8,8 +8,12 @@
 BIN     := simple-backuper
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
+FUZZTIME ?= 5m
+FUZZ_WORKERS ?= 2
+FUZZ_MINIMIZE ?= 2s
+FUZZ_FLAGS = -run '^$$' -fuzztime=$(FUZZTIME) -fuzzminimizetime=$(FUZZ_MINIMIZE) -parallel=$(FUZZ_WORKERS)
 
-.PHONY: all test race cover build install uninstall clean test-s3
+.PHONY: all test race cover fuzz fuzz-history fuzz-retention build install uninstall clean test-s3
 
 all: test build
 
@@ -24,6 +28,14 @@ race:
 cover:
 	go test -coverprofile=cover.out ./...
 	go tool cover -func=cover.out | tail -1
+
+fuzz: fuzz-history fuzz-retention
+
+fuzz-history:
+	go test ./app $(FUZZ_FLAGS) -fuzz '^FuzzBackupHistory$$'
+
+fuzz-retention:
+	go test ./app $(FUZZ_FLAGS) -fuzz '^FuzzBackupRetention$$'
 
 test-s3:
 	scripts/test-s3.sh

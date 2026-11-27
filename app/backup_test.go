@@ -30,6 +30,13 @@ const testPassword = "secret"
 // dozens of them.
 var testCDC = cdc.Params{Min: 4096, Avg: 8192, Max: 32768}
 
+func testPartLimit(t *testing.T, size int) {
+	t.Helper()
+	old := maxPartLen
+	maxPartLen = size
+	t.Cleanup(func() { maxPartLen = old })
+}
+
 // bsite is a site with an initialized storage, a data directory and a
 // config with rules over it.
 type bsite struct {
@@ -47,6 +54,11 @@ func newBackupSite(t *testing.T) *bsite {
 // backupSite initializes a storage on s and writes the config over it.
 func backupSite(t *testing.T, s *site) *bsite {
 	t.Helper()
+	return backupSiteWith(t, s, testCDC, 0)
+}
+
+func backupSiteWith(t *testing.T, s *site, frames cdc.Params, uploads int) *bsite {
+	t.Helper()
 	bs := &bsite{site: s, cfg: filepath.Join(s.dir, "config"), data: filepath.Join(s.dir, "data")}
 	if err := os.MkdirAll(bs.data, 0o755); err != nil {
 		t.Fatal(err)
@@ -57,11 +69,14 @@ func backupSite(t *testing.T, s *site) *bsite {
     "files": {"` + bs.data + `": 5, "` + bs.data + `/skip": 0, "` + bs.data + `/skip/keep": 7, "` + bs.data + `/*.hi": 9},
 }
 `
+	if uploads > 0 {
+		text = fmt.Sprintf("{\n    \"uploads\": %d,%s", uploads, text[1:])
+	}
 	if err := os.WriteFile(bs.cfg, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	env := s.env(bs.cfg, testPassword, testPassword)
-	env.CDC = testCDC
+	env.CDC = frames
 	if err := Init(context.Background(), env); err != nil {
 		t.Fatal(err)
 	}

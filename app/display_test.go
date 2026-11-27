@@ -46,7 +46,7 @@ func sampleScreen() screen {
 func TestRenderStatus(t *testing.T) {
 	s := sampleScreen()
 	l := renderStatus(s, 120).render(120, noColor)
-	if want := "█50.0% · 524.3 MB of 1.0 GB · 10.5 MB/s · ETA 2m32s · 1200 of 2400 paths · /home/me/videos/holiday.mkv░"; !strings.HasPrefix(l, want) {
+	if want := "█50.0% · 524.3 MB of 1.0 GB · 10.5 MB/s · Walk ETA 2m32s · 1200 of 2400 paths · /home/me/videos/holiday.mkv░"; !strings.HasPrefix(l, want) {
 		t.Errorf("status line %q, want it to start with %q", l, want)
 	}
 	if n := utf8.RuneCountInString(l); n != 120 {
@@ -64,8 +64,42 @@ func TestRenderStatus(t *testing.T) {
 		t.Errorf("status line while counting: %q", l)
 	}
 	s.phase = "saving the database"
-	if l := renderStatus(s, 120).render(120, noColor); !strings.Contains(l, "% · saving the database…") || strings.Contains(l, "holiday") {
+	if l := renderStatus(s, 120).render(120, noColor); !strings.Contains(l, "saving the database…") || strings.ContainsAny(l, "%█") || strings.Contains(l, "holiday") {
 		t.Errorf("status line in a phase, without the file last read: %q", l)
+	}
+}
+
+func TestRenderUpkeepProgress(t *testing.T) {
+	p := newProgress()
+	s := sampleScreen()
+	v := s.v
+	v.workDone = s.scan.toRead
+	p.set(v)
+	deadline := s.now.Add(5 * time.Minute)
+	p.upkeepStage(deadline, 3, 4, "packing small parts")
+	p.upkeepPlan(120, "parts")
+	p.upkeepAdvance(30)
+	assert := func(now time.Time, want string) {
+		t.Helper()
+		s := p.read(now)
+		const width = 100
+		status := renderStatus(s, width).render(width, noColor)
+		for _, line := range []string{status, renderTUI(s, width, 24)[2].render(width, noColor)} {
+			if !strings.Contains(line, want) || strings.Contains(line, "100%") || strings.Contains(line, "100.0%") || strings.Contains(line, "ETA") {
+				t.Errorf("progress %q, want %q without the walk's ETA or percentage", line, want)
+			}
+		}
+	}
+	assert(s.now, "Upkeep 3/4 · budget left 5m00s · 30/120 parts · packing small parts")
+	p.setPhase("saving the database")
+	assert(deadline, "Upkeep 3/4 · budget expired · 30/120 parts · saving the database")
+	p.upkeepStage(deadline, 4, 4, "compressing old parts again")
+	assert(deadline, "Upkeep 4/4 · budget expired · compressing old parts again")
+	p.endUpkeep()
+	p.setPhase("uploading the database")
+	assert(deadline, "uploading the database…")
+	if line := renderStatus(p.read(deadline), 100).render(100, noColor); strings.Contains(line, "budget") || strings.ContainsRune(line, '█') {
+		t.Errorf("final upload shows stale upkeep progress: %q", line)
 	}
 }
 
@@ -113,7 +147,7 @@ func TestRenderTUI(t *testing.T) {
 		text = append(text, r)
 	}
 	all := strings.Join(text, "\n")
-	for _, want := range []string{`backup 3 "nightly"`, "00:12:00", "50.0% · ETA 2m32s · 10.5 MB/s · 524.3 MB of 1.0 GB to read · 1200 of 2400 paths",
+	for _, want := range []string{`backup 3 "nightly"`, "00:12:00", "50.0% · Walk ETA 2m32s · 10.5 MB/s · 524.3 MB of 1.0 GB to read · 1200 of 2400 paths",
 		"524.3 MB read: 314.6 MB new · 209.7 MB already in the storage", "3.00×",
 		"1000 unchanged · 150 new versions", "60.0 GB of 100.0 GB", "freed 1.0 GB by deleting 2 versions",
 		"1 times, last 3m00s ago",

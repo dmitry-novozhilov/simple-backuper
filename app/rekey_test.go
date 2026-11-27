@@ -34,7 +34,7 @@ func (bs *bsite) rekeyCut(passwords ...string) error {
 	env := bs.env(bs.cfg, passwords...)
 	env.Stderr = &bs.errs
 	env.wrap = func(b storage.Backend) storage.Backend { return &failPut{b, meta.MetaName, 1} }
-	err := Rekey(context.Background(), env)
+	err := Rekey(context.Background(), env, RekeyOptions{})
 	if err == nil || !strings.Contains(err.Error(), "injected failure") {
 		bs.t.Fatalf("rekey cut before meta: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestRekeyResume(t *testing.T) {
 		t.Errorf("backup after the cut: %v", err)
 	}
 	// meta is the old one, so the current password is still the old.
-	out, err := bs.run(bs.cfg, Rekey, testPassword, "fresh", "fresh")
+	out, err := bs.run(bs.cfg, rekey, testPassword, "fresh", "fresh")
 	if err != nil {
 		t.Fatalf("rekey again: %v\n%s\n%s", err, out, bs.errs.String())
 	}
@@ -91,7 +91,7 @@ func TestRekeyResumeOtherPassword(t *testing.T) {
 	bs.mustBackup(BackupOptions{Name: "two"})
 
 	bs.rekeyCut(testPassword, "fresh", "fresh")
-	_, err := bs.run(bs.cfg, Rekey, testPassword, "other", "other")
+	_, err := bs.run(bs.cfg, rekey, testPassword, "other", "other")
 	if err == nil || !strings.Contains(err.Error(), "another new password") || !strings.Contains(err.Error(), "db/1") {
 		t.Fatalf("rekey with another new password: %v", err)
 	}
@@ -107,3 +107,6 @@ func TestRekeyResumeOtherPassword(t *testing.T) {
 	}
 	bs.readsBack(2, map[string][]byte{"a.bin": randomBytes(1, 50<<10), "b.txt": []byte("b")})
 }
+
+// rekey is Rekey with the default options, for bsite.run.
+func rekey(ctx context.Context, env *Env) error { return Rekey(ctx, env, RekeyOptions{}) }

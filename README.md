@@ -94,7 +94,7 @@ simple-backuper restore --path <path> --to <path> [--backup <name|N>] [--write] 
 simple-backuper ls [<path>] [--backup <name|N>]                      what the backups hold
 simple-backuper stats                                                how the files compress, by extension
 simple-backuper stats --storage [--tui]                              how far file history goes back, by priority
-simple-backuper check [--deep]                                       compare the storage with its database
+simple-backuper check [--deep|--decrypt] [--sample <percent>] [--disk [--backup <name|N>]]
 simple-backuper replicate [--to <storage>] [--limit <size>]          copy the most valuable groups elsewhere
 simple-backuper rekey                                                change the password
 ```
@@ -121,6 +121,8 @@ On a terminal, `backup` keeps a status line on stderr: a bar of the share done w
 
 The time left counts the files expected to be read: those whose status changed since the previous backup started. A first backup expects to read everything.
 
+`Walk ETA` estimates the file walk only. After the walk, the display switches to the work actually in progress. During upkeep it shows the stage, how many of its candidates have been handled, and the time left in the shared upkeep budget (15 minutes or a quarter of the time already spent, whichever is greater). Upkeep may finish early. When the budget expires, work already in progress can still finish; saving the final database is a separate phase.
+
 New parts go up in the background, `uploads` of them at a time, while the backup reads on. A version of a file is recorded once all its parts have landed, so a saved database never lists an object that is not there.
 
 A long backup saves its database to the storage as it goes, every ten minutes or so, and once more when it is interrupted with Ctrl-C or `q` or stops on an error. The next `backup` continues it where it stopped instead of starting over: files already done are skipped, and parts uploaded for a file that was cut in the middle are reused when the file is read again. The database saved on the way out also stays on the host as the local copy, so the next run does not download it again. A second Ctrl-C quits at once, losing only what was done since the last save. Until it is finished, `restore` and `ls` take the previous finished backup by default.
@@ -138,6 +140,12 @@ A request the storage fails, with no answer within a minute or an error such as 
 In the overview, read **across** a priority to see file counts from youngest to oldest, or **down** an age column to compare priorities. The small charts on the right share one scale; the `all` row gives the totals. Below, each priority has a bar chart scaled to its own busiest age interval. For example, 12 in the `7-29d` column means 12 paths whose oldest retained version goes back at least 7 but less than 30 days. With `--tui` and terminal input, use `j/k` to scroll, space/`b` to page, `h/l` to pan, and `q` to close. The plain report can also be piped or saved.
 
 `simple-backuper check` compares the storage with the database and reports stray objects, lost parts and the versions they make incomplete. `--deep` reads every part and checks it against the database. It needs no keys, so it also works for a replica from any machine. It repairs nothing: the next backup cleans stray objects among the parts and drops the versions whose parts are gone.
+
+On the original host, `simple-backuper check --disk` also compares the paths selected by the current `files` rules with the newest finished backup. Use `--backup <name|N>` to select another finished backup. It reports missing, new and changed paths, including differences in type, permissions, owner, group, modification time and symlink target. Regular files of the same size are read even if their modification time matches. Differences make the command exit with status 1; ordinary edits since the backup also count as differences, so run it against a quiet source tree.
+
+The report shows the recorded start and finish of the backup and groups differences as **likely changes during backup**, **likely changes after backup**, or **unclear timing**. For a changed path it uses the disk's modification time if it differs from the saved one; for a path found only on disk it uses the inode creation time (`btime`), when available. A `ctime` inside or after the window is only a hint, not enough to move a path out of the unclear group. Paths missing from disk also have unclear timing. Times in the start or finish second, or in the future, do not count as evidence. A backup walks a live tree: these timestamps do not tell when a file was read or its directory listed. All three groups still cause exit status 1.
+
+`--disk` uses the host key in the config and does not download part or pack bodies. It can be combined with `--deep` to verify those bodies or with `--decrypt` to verify them by the password. With `--decrypt`, the password also supplies the host key, so only the storage and `files` rules need to be configured.
 
 ## Recovering
 

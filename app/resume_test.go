@@ -155,7 +155,10 @@ func TestBackupInterrupted(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	v2["f01.bin"] = randomBytes(300, 20<<10)
 	bs.write("f01.bin", v2["f01.bin"])
-	os.Remove(filepath.Join(bs.data, "f02.bin"))
+	if err := os.Remove(filepath.Join(bs.data, "f02.bin")); err != nil {
+		t.Fatal(err)
+	}
+	delete(v2, "f02.bin")
 	out = bs.mustBackup(BackupOptions{Name: "ignored", Verbose: true})
 	for _, want := range []string{`Continuing backup 2 "two"`, `Backup 2 "two"`, "Continued after an interruption: 2 paths were already done", "f01.bin: stored"} {
 		if !strings.Contains(out, want) {
@@ -176,6 +179,11 @@ func TestBackupInterrupted(t *testing.T) {
 		t.Errorf("backups after continuing: %+v, %v", b, err)
 	}
 	tree = bs.tree(d)
+	if vs := tree["f02.bin"].versions; len(vs) != 1 || vs[0].FirstN != 1 || vs[0].LastN != 1 {
+		t.Errorf("removed f02.bin versions %+v, want backup 1 alone", vs)
+	} else if got := bs.readBack(d, vs[0]); !bytes.Equal(got, v1["f02.bin"]) {
+		t.Error("f02.bin reads back wrong from backup 1")
+	}
 	for name, data := range v2 {
 		vs := tree[name].versions
 		if len(vs) != 2 {

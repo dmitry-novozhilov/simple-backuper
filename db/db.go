@@ -341,6 +341,30 @@ func (d *DB) Versions(fileID int64) ([]Version, error) {
 	return d.versionsWhere(fmt.Sprintf("of file %d", fileID), "file_id = ? ORDER BY first_n", fileID)
 }
 
+// VersionsInBackup returns the versions present in backup n.
+func (d *DB) VersionsInBackup(n int64) ([]Version, error) {
+	return d.versionsWhere(fmt.Sprintf("in backup %d", n), "first_n <= ? AND last_n >= ?", n, n)
+}
+
+// VersionIDsEndingAt maps file ids to the versions whose last backup is n.
+// A resumed walk uses these to track what it still needs to visit.
+func (d *DB) VersionIDsEndingAt(n int64) (map[int64]int64, error) {
+	rows, err := d.sql.Query("SELECT file_id, id FROM versions WHERE last_n = ?", n)
+	if err != nil {
+		return nil, fmt.Errorf("db: versions ending at backup %d: %w", n, err)
+	}
+	defer rows.Close()
+	ids := map[int64]int64{}
+	for rows.Next() {
+		var fileID, id int64
+		if err := rows.Scan(&fileID, &id); err != nil {
+			return nil, err
+		}
+		ids[fileID] = id
+	}
+	return ids, rows.Err()
+}
+
 // versionsWhere returns the versions a WHERE clause selects; what says
 // which in errors.
 func (d *DB) versionsWhere(what, where string, args ...any) ([]Version, error) {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/dmitry-novozhilov/simple-backuper/config"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
@@ -19,6 +20,9 @@ import (
 type ReplicateOptions struct {
 	To    string // the destination; the config's replica.storage when empty
 	Limit string // its size limit; replica.space_limit when empty
+	TUI   bool   // show the progress on a full screen instead of a status line
+
+	prog *progress // tests: what the display would read
 }
 
 // Replicate makes another storage hold the most valuable whole groups of
@@ -26,6 +30,8 @@ type ReplicateOptions struct {
 // 10): a storage restore works from, where the versions whose groups did
 // not fit are incomplete. No keys are needed.
 func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	s, err := newSession(ctx, env)
 	if err != nil {
 		return err
@@ -33,6 +39,17 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 	if err := s.keysFromMeta(); err != nil {
 		return err
 	}
+	err = s.replicate(ctx, cancel, opts)
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("interrupted: %w; replicate again to finish", err)
+	}
+	return err
+}
+
+// replicate is the body of Replicate; cancel is what q on the full
+// screen calls.
+func (s *session) replicate(ctx context.Context, cancel context.CancelFunc, opts ReplicateOptions) error {
+	var err error
 	to, limit := opts.To, s.cfg.Replica.SpaceLimit
 	if to == "" {
 		to = s.cfg.Replica.Storage
@@ -49,11 +66,22 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 	if err != nil {
 		return err
 	}
+	prog := opts.prog
+	if prog == nil {
+		prog = newProgress()
+	}
+	disp, err := s.show(opts.TUI, prog, cancel, "replicate", s.cfg.Storage, to)
+	if err != nil {
+		return err
+	}
+	defer disp.stop()
+	env := s.env
 	flock, err := s.lockLocal()
 	if err != nil {
 		return err
 	}
 	defer flock.Close()
+	s.setPhase("loading the database")
 	st, err := s.state(ctx)
 	if err != nil {
 		return err
@@ -92,6 +120,7 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 	}()
 
 	// What the replica holds.
+	s.setPhase("listing the replica")
 	objs, err := dst.List(ctx, "")
 	if err != nil {
 		return err
@@ -167,28 +196,44 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 	want := parts[:taken]
 
 	// Copy what is missing, then the dump and meta, then delete the rest.
-	copied, copiedBytes := 0, int64(0)
+	type object struct {
+		name string
+		size int64
+	}
+	var copies []object
+	copied, copiedPacks, copiedBytes := 0, 0, int64(0)
 	for _, p := range want {
 		if p.Packed() || have[p.ID] == p.Size {
 			continue
 		}
-		if err := copyObject(ctx, s.st, dst, meta.PartName(p.ID), p.Size); err != nil {
-			return err
-		}
+		copies = append(copies, object{meta.PartName(p.ID), p.Size})
 		copied++
 		copiedBytes += p.Size
 	}
-	copiedPacks := 0
 	for id := range wantPacks {
 		if havePacks[id] == packSize[id] {
 			continue
 		}
-		if err := copyObject(ctx, s.st, dst, meta.PackName(id), packSize[id]); err != nil {
-			return err
-		}
+		copies = append(copies, object{meta.PackName(id), packSize[id]})
 		copiedPacks++
 		copiedBytes += packSize[id]
 	}
+	prog.taskStage("copying", "objects", int64(len(copies)), copiedBytes)
+	prog.taskFigure("copied", 0, false)
+	err = inParallel(ctx, len(copies), listWorkers, func(ctx context.Context, i int) error {
+		o := copies[i]
+		prog.taskAt(o.name)
+		if err := copyObject(ctx, s.st, dst, o.name, o.size); err != nil {
+			return err
+		}
+		prog.taskFigure("copied", 1, false)
+		prog.taskItem(o.size)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.setPhase("copying the database")
 	for _, o := range chain {
 		if err := copyObject(ctx, s.st, dst, o.name, o.size); err != nil {
 			return err
@@ -197,32 +242,35 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 	if err := dst.Put(ctx, meta.MetaName, bytes.NewReader(s.metaRaw), int64(len(s.metaRaw))); err != nil {
 		return err
 	}
-	for _, name := range oldDumps {
-		if err := dst.Delete(ctx, name); err != nil {
-			return err
-		}
-	}
 	wanted := map[[32]byte]bool{}
 	for _, p := range want {
 		wanted[p.ID] = true
 	}
-	deleted := 0
+	deletes := oldDumps
+	deleted, deletedPacks := 0, 0
 	for id := range have {
 		if !wanted[id] {
-			if err := dst.Delete(ctx, meta.PartName(id)); err != nil {
-				return err
-			}
+			deletes = append(deletes, meta.PartName(id))
 			deleted++
 		}
 	}
-	deletedPacks := 0
 	for id := range havePacks {
 		if !wantPacks[id] {
-			if err := dst.Delete(ctx, meta.PackName(id)); err != nil {
-				return err
-			}
+			deletes = append(deletes, meta.PackName(id))
 			deletedPacks++
 		}
+	}
+	prog.taskStage("deleting what the replica no longer needs", "objects", int64(len(deletes)), 0)
+	err = inParallel(ctx, len(deletes), listWorkers, func(ctx context.Context, i int) error {
+		if err := dst.Delete(ctx, deletes[i]); err != nil {
+			return err
+		}
+		prog.taskFigure("deleted", 1, false)
+		prog.taskItem(0)
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	packed := 0
 	for _, p := range want {
@@ -230,6 +278,7 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 			packed++
 		}
 	}
+	disp.stop()
 	env.printf("Replica %s: %d of %d groups, %d parts, %d of them small in %d packs, %s; copied %d parts and %d packs, %s; deleted %d parts, %d packs and %d old dumps\n",
 		to, groups, total, len(want), packed, len(wantPacks), fmtSize(size), copied, copiedPacks, fmtSize(copiedBytes), deleted, deletedPacks, len(oldDumps))
 	if groups < total {
@@ -249,4 +298,44 @@ func copyObject(ctx context.Context, src, dst storage.Backend, name string, size
 		return fmt.Errorf("copy %s: %w", name, err)
 	}
 	return nil
+}
+
+// inParallel calls f for items 0..n-1, workers at a time, and returns the
+// first error, after which no more are started and the context of those
+// running is canceled.
+func inParallel(ctx context.Context, n, workers int, f func(ctx context.Context, i int) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	next := make(chan int)
+	var wg sync.WaitGroup
+	var once sync.Once
+	var first error
+	for range min(workers, n) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				if err := f(ctx, i); err != nil {
+					once.Do(func() {
+						first = err
+						cancel()
+					})
+				}
+			}
+		}()
+	}
+feed:
+	for i := range n {
+		select {
+		case next <- i:
+		case <-ctx.Done():
+			break feed
+		}
+	}
+	close(next)
+	wg.Wait()
+	if first == nil {
+		first = ctx.Err() // the caller's, canceled
+	}
+	return first
 }

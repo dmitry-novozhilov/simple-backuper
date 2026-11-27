@@ -375,3 +375,122 @@ func TestS3MakeBucket(t *testing.T) {
 		t.Errorf("the secret key in an error: %v", err)
 	}
 }
+
+// cutWriter lets n bytes of a body through and then breaks the connection.
+type cutWriter struct {
+	http.ResponseWriter
+	n int
+}
+
+func (w *cutWriter) Write(p []byte) (int, error) {
+	if len(p) > w.n {
+		w.ResponseWriter.Write(p[:w.n])
+		w.ResponseWriter.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}
+	w.n -= len(p)
+	return w.ResponseWriter.Write(p)
+}
+
+// TestS3BodyResumed checks that a body whose connection breaks is read on
+// from where it stopped, and that a body that never gets further fails
+// with how far it got.
+func TestS3BodyResumed(t *testing.T) {
+	wait := resumeWait
+	resumeWait = 0
+	t.Cleanup(func() { resumeWait = wait })
+	backend := s3mem.New()
+	if err := backend.CreateBucket("test"); err != nil {
+		t.Fatal(err)
+	}
+	fake := gofakes3.New(backend, gofakes3.WithLogger(gofakes3.DiscardLog())).Server()
+	var mu sync.Mutex
+	cuts, keep := 0, 0
+	var ranges, told []string
+	set := func(n, bytes int) {
+		mu.Lock()
+		cuts, keep, ranges, told = n, bytes, nil, nil
+		mu.Unlock()
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		cut := r.Method == http.MethodGet && cuts > 0
+		if cut {
+			cuts--
+		}
+		if r.Method == http.MethodGet {
+			ranges = append(ranges, r.Header.Get("Range"))
+		}
+		n := keep
+		mu.Unlock()
+		if cut {
+			w = &cutWriter{w, n}
+		}
+		fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenS3(S3Config{Endpoint: u.Host, Insecure: true, Region: "us-east-1", AccessKey: "key", SecretKey: "secret", Bucket: "test", Prefix: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Retry = func(r Retry) {
+		mu.Lock()
+		told = append(told, r.String())
+		mu.Unlock()
+	}
+	ctx := context.Background()
+	data := make([]byte, 5000)
+	for i := range data {
+		data[i] = byte(i * 7)
+	}
+	if err := s.Put(ctx, "big", bytes.NewReader(data), int64(len(data))); err != nil {
+		t.Fatal(err)
+	}
+	read := func(offset, length int64) ([]byte, error) {
+		r, err := s.Get(ctx, "big", offset, length)
+		if err != nil {
+			return nil, err
+		}
+		defer r.Close()
+		return io.ReadAll(r)
+	}
+	for _, c := range []struct {
+		offset, length int64
+		want           []byte
+		ranges         string
+	}{
+		{0, -1, data, " bytes=1000- bytes=2000-"},
+		{500, 3000, data[500:3500], "bytes=500-3499 bytes=1500-3499 bytes=2500-3499"},
+		{100, -1, data[100:], "bytes=100- bytes=1100- bytes=2100-"},
+	} {
+		set(2, 1000)
+		got, err := read(c.offset, c.length)
+		if err != nil || !bytes.Equal(got, c.want) {
+			t.Errorf("get at %d, %d bytes: %d bytes, %v; want the %d of the object", c.offset, c.length, len(got), err, len(c.want))
+		}
+		if strings.Join(ranges, " ") != c.ranges {
+			t.Errorf("get at %d, %d bytes asked for %q, want %q", c.offset, c.length, ranges, c.ranges)
+		}
+		if len(told) != 2 || !strings.Contains(told[0], "GET s3://test/r/big: attempt 1 of 10 failed: after 1000 of") {
+			t.Errorf("get at %d, %d bytes told %q", c.offset, c.length, told)
+		}
+	}
+	// Breaks with bytes in between do not add up to a failure.
+	set(12, 300)
+	if got, err := read(0, -1); err != nil || !bytes.Equal(got, data) {
+		t.Errorf("get cut 12 times: %d bytes, %v", len(got), err)
+	}
+	// A server that never sends a byte more: the error says how far it got.
+	set(1000, 0)
+	_, err = read(4500, -1)
+	if err == nil || !strings.Contains(err.Error(), "s3://test/r/big: after 0 of 500 bytes") {
+		t.Errorf("get never answered: %v", err)
+	}
+	if len(told) != attempts-1 || !strings.Contains(told[attempts-2], "attempt 9 of 10 failed") {
+		t.Errorf("get never answered told %q", told)
+	}
+}

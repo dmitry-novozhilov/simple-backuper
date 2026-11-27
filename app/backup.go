@@ -144,7 +144,12 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 			return b.abort(ctx, err)
 		}
 	}
+	prog.setPhase("waiting for file uploads")
 	if err := b.up.drain(); err != nil {
+		return b.abort(ctx, err)
+	}
+	prog.setPhase("removing unreferenced parts")
+	if err := b.undoMissing(ctx); err != nil {
 		return b.abort(ctx, err)
 	}
 	if err := b.dropUnreferenced(ctx); err != nil {
@@ -184,6 +189,7 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 	if err := s.keepCopy(); err != nil {
 		env.errorf("keep a local copy of the database: %v\n", err)
 	}
+	prog.setPhase("removing old database dumps")
 	if err := s.pruneDumps(ctx, b.n); err != nil {
 		env.errorf("delete old database dumps: %v\n", err)
 	}
@@ -209,6 +215,7 @@ type backup struct {
 	up      *uploads
 	owners  *owners
 	visited map[string]bool // directories walked, so nested roots are not walked twice
+	unseen  map[int64]int64 // file -> version from a checkpoint, still to visit on resume
 	verbose bool
 	tui     bool
 	hook    func(event string)
@@ -578,6 +585,7 @@ func (b *backup) record(ctx context.Context, path string, id int64, info os.File
 	if err != nil {
 		return err
 	}
+	delete(b.unseen, id)
 	if ok && latest.LastN == b.n {
 		// Recorded by this backup before it was interrupted.
 		if sameContent(latest, v) && sameMeta(latest, v) {
