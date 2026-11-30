@@ -38,11 +38,15 @@ make test build
 make install
 ```
 
-`make install` puts the binary into the first writable directory of your `PATH`, such as `~/.local/bin`, and says where. `sudo make install` lands in `/usr/local/bin`; `make install BINDIR=<dir>` chooses the directory. The result is one static binary, `simple-backuper`, with no runtime dependencies. `simple-backuper version` tells which build it is.
+`make install` puts the binaries into the first writable directory of your `PATH`, such as `~/.local/bin`, and says where. `make install BINDIR=<dir>` chooses the directory. The CLI, `simple-backuper`, is static and has no runtime dependencies. `simple-backuper version` tells which build it is.
 
 ### Optional desktop GUI (Linux)
 
-The desktop application is a separate binary. To build it, install a C++17 compiler, `pkg-config` and the Qt 6 Widgets development files (on Debian/Ubuntu: `g++ pkg-config qt6-base-dev`). From the clone:
+The desktop application is a separate binary. To build it, install a C++17 compiler, `pkg-config` and the Qt 6 Widgets development files (on Debian/Ubuntu: `g++ pkg-config qt6-base-dev`).
+
+When `pkg-config` finds Qt 6 Widgets, `make install` installs `simple-backuper-gui` alongside the CLI and adds **Simple Backuper** to the **System** section of the application menu. Use `make install-gui` to require the GUI or `make install WITH_GUI=0` for a CLI-only install. The menu entry goes to `${XDG_DATA_HOME:-$HOME/.local/share}/applications` for a user install or `/usr/local/share/applications` when run as root. Use `DESKTOPDIR=<dir>` to override this. `make uninstall` removes both binaries and the menu entry; pass the same `BINDIR` and `DESKTOPDIR` if you set them at install time.
+
+To build and run the GUI without installing it:
 
 ```sh
 make gui
@@ -60,7 +64,7 @@ Long-running operations show the current phase, progress and recent events. Back
 
 See [Qt screenshots](docs/screenshots/README.md) and the [v3 roadmap](docs/ROADMAP.ru.md).
 
-`make test-gui` runs the GUI tests using Qt’s offscreen platform. The normal `make build`, `make test` and `make install` targets do not build the GUI or need Qt; the CLI still builds with `CGO_ENABLED=0`.
+`make test-gui` runs the GUI tests using Qt’s offscreen platform. The normal `make build` and `make test` targets do not build the GUI or need Qt; the CLI still builds with `CGO_ENABLED=0`.
 
 ## Configuring
 
