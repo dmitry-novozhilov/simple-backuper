@@ -60,7 +60,7 @@ func TestOperationScreensCompact(t *testing.T) {
 	}
 	p.Backup.ScanDone, p.FractionKnown, p.Fraction = true, true, 0.625
 	p.Backup.File, p.Backup.FileRead, p.Backup.FileSize = path, 10, 20
-	p.Backup.FileMap = []app.FileCell{{Uploaded: 10}, {Packing: 9, Failed: 1}}
+	p.Backup.FileMap = []app.FileCell{{Uploaded: 10}, {}} // second half is not read yet
 	p.Backup.Extensions = []app.ExtensionProgress{{Extension: "txt", Files: 1, Plain: 10, Stored: 5}}
 	a.render(p)
 	if a.percent.IsHidden() || a.bar.Value() != 625 || !strings.Contains(a.counts.Text(), "10.0 MB / 16.0 MB") {

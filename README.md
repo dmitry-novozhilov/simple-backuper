@@ -15,11 +15,19 @@ This is the third generation of the tool, a rewrite in Go. The Perl version that
 - **Upkeep at the end of each backup.** Within the larger of 15 minutes and a quarter of the time the backup took, a backup deletes the versions of paths the config has left out for over a week, compacts packs that deletions left a quarter empty, moves older small parts into packs, and compresses again, from the files on disk, what older versions stored with less compression. What does not fit in the time is done by the next backups.
 - **The password is the only key.** All the keys are derived from one password. The host that makes backups keeps a public key and a host key: it can write backups and see its own file names, but it cannot read what it uploaded. Restoring needs the password and nothing else, so a lost host is no loss.
 - **Deduplication across files and versions.** Frames are cut by content, so an insert in the middle of a file shifts nothing: unchanged frames are found by their hash and reused. A change inside a large file re-uploads only the changed frames. A part in the storage is split in place when a new version shares only a piece of it, without downloading or re-uploading anything.
-- **Versions by priority.** Every path has a priority from the config. When the storage is over its limit, the least valuable version goes first: the lowest priority, and among equal priorities the oldest and largest. Nothing of priority 50 is deleted while anything of priority 5 remains. Priorities follow the current config: a path you exclude keeps the versions already stored for a week, the first to go if space runs out, and then they are deleted. Putting it back in the config within the week keeps them.
+- **Versions by priority.** Every path has a priority from the config. If a new part would exceed the storage limit, eligible versions from past backups are removed starting with the lowest priority. For a given priority, larger stored size and more backups since the version was last seen give it more weight for eviction. Priorities follow the current config: a path you exclude keeps the versions already stored for a week, the first to go if space runs out, and then they are deleted. Putting it back in the config within the week keeps them.
 - **The database lives in the storage.** The host downloads it for the duration of a run, verifies its signature and uploads it back. There is nothing to keep on the host except the config.
 - **Blind replication.** A replica of any size takes the most valuable whole groups of parts that fit, with no keys at all. It is a complete storage to restore from.
 
 The design is written up in [spec.md](spec.md) (in Russian).
+
+### What happens when storage fills up?
+
+![Three files with different priorities and two saved versions each. The oldest version of the lowest-priority file is removed. Its unique part H makes room for J, while shared part G and all higher-priority versions stay.](docs/diagrams/priority-eviction.gif)
+
+In this example, a third version of `project.tar` reuses part A and needs room for just one new part, J. Simple Backuper removes `cache.bin` v1 first: it has the lowest priority and is the older of two equally sized versions. That frees H, its only unique part. G stays because `cache.bin` v2 still references it. Once J fits, eviction stops: `project.tar` has three versions and `photos.tar` still has both of its versions.
+
+Eviction selects **whole file versions** and frees only parts no remaining version needs. For packed parts, unused bytes inside a pack that still holds live parts are reclaimed when the pack is compacted.
 
 ## Installing
 
@@ -62,9 +70,21 @@ Long-running operations show the current phase, progress and recent events. Back
 
 **Statistics** has two tabs: **Storage history** is a heat map with a linear age axis in days and priorities on the vertical axis. Each day gets its own column when it fits; otherwise only days that share a pixel are grouped. Color encodes the retained file-path count on a shared scale; hover over a cell for the exact count. Each path is counted once, using the age of its oldest retained regular-file version. **Compression** shows the extension summary and detailed measurements for the newest retained versions. Both reports are prepared after each completed backup and saved in an encrypted local cache next to the configuration. They open without contacting storage, even after restarting the app. If there is no cache, opening **Statistics** prepares the reports from the latest completed backup. Compression requires the host keys; history alone is also available without them via `stats --storage`.
 
-See [Qt screenshots](docs/screenshots/README.md) and the [v3 roadmap](docs/ROADMAP.ru.md).
-
 `make test-gui` runs the GUI tests using Qt’s offscreen platform. The normal `make build` and `make test` targets do not build the GUI or need Qt; the CLI still builds with `CGO_ENABLED=0`.
+
+#### Desktop screenshots
+
+Shown in Russian. Click a screenshot to view it at full size.
+
+| Priority rules | Backup progress |
+| --- | --- |
+| [![Priority rules editor showing the rule that applies to a selected path](docs/screenshots/backup-contents-1180x760.png)](docs/screenshots/backup-contents-1180x760.png) | [![Live backup progress with storage usage, file progress, and recent events](docs/screenshots/backup-progress-1180x760.png)](docs/screenshots/backup-progress-1180x760.png) |
+
+| Archive browser | Storage history |
+| --- | --- |
+| [![Archive browser with a selected file version ready to restore](docs/screenshots/archive-files-1180x760.png)](docs/screenshots/archive-files-1180x760.png) | [![Storage history heatmap showing retained file counts by age and priority](docs/screenshots/storage-history-1180x760.png)](docs/screenshots/storage-history-1180x760.png) |
+
+See the [full Qt screenshot gallery](docs/screenshots/README.md) for more screens and the compact layout, or the [v3 roadmap](docs/ROADMAP.ru.md).
 
 ## Configuring
 
