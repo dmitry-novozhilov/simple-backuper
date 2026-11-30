@@ -1,0 +1,46 @@
+{
+  "attempt %d of %d failed: %s": {
+    "es": "falló el intento %d de %d: %s",
+    "ru": "попытка %d из %d не удалась: %s"
+  },
+  "deleting objects whose parts moved elsewhere: %d of %d": {
+    "es": "eliminando objetos cuyas partes se trasladaron: %d de %d",
+    "ru": "удаление объектов, части которых перенесены: %d из %d"
+  },
+  "downloading %s: %s of %s": {
+    "es": "descargando %s: %s de %s",
+    "ru": "скачивание %s: %s из %s"
+  },
+  "listing the parts in the storage: %d objects": {
+    "es": "enumerando partes en el almacenamiento: %d objetos",
+    "ru": "получение списка частей в хранилище: объектов — %d"
+  },
+  "listing the parts in the storage: %d objects, %d%%": {
+    "es": "enumerando partes en el almacenamiento: %d objetos, %d%%",
+    "ru": "получение списка частей в хранилище: объектов — %d, %d%%"
+  },
+  "part %d, %s": {
+    "es": "parte %d, %s",
+    "ru": "часть %d, %s"
+  },
+  "preparing %s": {
+    "es": "preparando %s",
+    "ru": "подготовка %s"
+  },
+  "updating priorities from the config: %d of %d paths": {
+    "es": "actualizando las prioridades de la configuración: %d de %d rutas",
+    "ru": "обновление приоритетов из настроек: %d из %d путей"
+  },
+  "updating priorities from the config: writing %d changed": {
+    "es": "actualizando las prioridades de la configuración: registrando %d cambios",
+    "ru": "обновление приоритетов из настроек: запись изменений (%d)"
+  },
+  "uploading %s: %s": {
+    "es": "subiendo %s: %s",
+    "ru": "отправка %s: %s"
+  },
+  "uploading %s: %s of %s": {
+    "es": "subiendo %s: %s de %s",
+    "ru": "отправка %s: %s из %s"
+  }
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/dmitry-novozhilov/simple-backuper/cdc"
 	"github.com/dmitry-novozhilov/simple-backuper/config"
 	"github.com/dmitry-novozhilov/simple-backuper/crypt"
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 	"github.com/dmitry-novozhilov/simple-backuper/storage"
 )
@@ -23,7 +24,7 @@ func Init(ctx context.Context, env *Env) error {
 		return err
 	}
 	if cfg.HasKeys {
-		return fmt.Errorf("config %s already holds keys: remove enc_pub, sign_seed and hk to init another storage", cfg.Path)
+		return fmt.Errorf(i18n.T("config %s already holds keys: remove enc_pub, sign_seed and hk to init another storage"), cfg.Path)
 	}
 	objs, err := st.List(ctx, "")
 	if mk, ok := st.(storage.BucketMaker); ok && errors.Is(err, storage.ErrNoBucket) {
@@ -37,7 +38,7 @@ func Init(ctx context.Context, env *Env) error {
 		return err
 	}
 	if len(objs) > 0 {
-		return fmt.Errorf("storage %s is not empty: %d objects, the first is %s; connect joins an existing storage", cfg.Storage, len(objs), objs[0].Name)
+		return fmt.Errorf(i18n.T("storage %s is not empty: %d objects, the first is %s; connect joins an existing storage"), cfg.Storage, len(objs), objs[0].Name)
 	}
 
 	password, err := env.password("Password for the new storage: ")
@@ -47,11 +48,11 @@ func Init(ctx context.Context, env *Env) error {
 	defer clear(password)
 	again, err := env.Password("The same password again: ")
 	if err != nil {
-		return fmt.Errorf("read password: %w", err)
+		return fmt.Errorf(i18n.T("read password: %w"), err)
 	}
 	defer clear(again)
 	if !bytes.Equal(password, again) {
-		return errors.New("the passwords differ")
+		return errors.New(i18n.T("the passwords differ"))
 	}
 
 	newKDF := crypt.NewKDFParams
@@ -79,7 +80,7 @@ func Init(ctx context.Context, env *Env) error {
 		return err
 	}
 	if err := config.WriteKeys(cfg.Path, secrets.EncPub, secrets.SignSeed, hk); err != nil {
-		return fmt.Errorf("%w; meta is already in the storage, connect writes the keys again", err)
+		return fmt.Errorf(i18n.T("%w; meta is already in the storage, connect writes the keys again"), err)
 	}
 	env.printf("Storage %s is initialized, the keys are in %s.\n", cfg.Storage, cfg.Path)
 	env.printf("The password is the only way to read the backups: nothing in the storage or on this host recovers it.\n")

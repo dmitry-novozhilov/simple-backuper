@@ -29,10 +29,12 @@ type PriorityAges struct {
 // StorageStats is a snapshot of the retained history, independent of its
 // display. The last age interval is open-ended; priorities are highest first.
 type StorageStats struct {
-	AsOf       time.Time
-	FromDays   [len(ageDays)]int
-	ByPriority []PriorityAges
-	All        AgeCounts
+	Backups          []Backup                // oldest first, including runs with no new files
+	OldestByPriority map[int]map[int64]int64 // priority -> oldest retained backup -> path count
+	AsOf             time.Time
+	FromDays         [len(ageDays)]int
+	ByPriority       []PriorityAges
+	All              AgeCounts
 }
 
 // StorageStats counts each path with a retained regular-file version once,
@@ -40,6 +42,10 @@ type StorageStats struct {
 // oldest such version still in the database, not with the file's mtime.
 // Only counts by priority and backup leave SQLite; no names or parts read.
 func (d *DB) StorageStats(ctx context.Context, asOf time.Time) (*StorageStats, error) {
+	backups, err := d.Backups()
+	if err != nil {
+		return nil, err
+	}
 	rows, err := d.sql.QueryContext(ctx, `
 WITH oldest AS (
 	SELECT file_id, MIN(first_n) AS n FROM versions
@@ -54,7 +60,7 @@ LEFT JOIN backups b ON b.n = c.n ORDER BY c.priority DESC`, syscall.S_IFMT, sysc
 		return nil, fmt.Errorf("db: storage stats: %w", err)
 	}
 	defer rows.Close()
-	stats := &StorageStats{AsOf: asOf, FromDays: ageDays}
+	stats := &StorageStats{AsOf: asOf, FromDays: ageDays, Backups: backups, OldestByPriority: make(map[int]map[int64]int64)}
 	for rows.Next() {
 		var priority int
 		var n, files int64
@@ -77,9 +83,11 @@ LEFT JOIN backups b ON b.n = c.n ORDER BY c.priority DESC`, syscall.S_IFMT, sysc
 		if last < 0 || stats.ByPriority[last].Priority != priority {
 			stats.ByPriority = append(stats.ByPriority, PriorityAges{Priority: priority})
 			last++
+			stats.OldestByPriority[priority] = make(map[int64]int64)
 		}
 		stats.ByPriority[last].Files[i] += files
 		stats.All[i] += files
+		stats.OldestByPriority[priority][n] += files
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("db: storage stats: %w", err)

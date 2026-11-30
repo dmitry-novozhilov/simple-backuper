@@ -1,0 +1,134 @@
+{
+  "name": {
+    "ru": "имя",
+    "es": "nombre"
+  },
+  "started": {
+    "ru": "начало",
+    "es": "inicio"
+  },
+  "finished": {
+    "ru": "окончание",
+    "es": "fin"
+  },
+  "mode": {
+    "ru": "права",
+    "es": "permisos"
+  },
+  "owner": {
+    "ru": "владелец",
+    "es": "propietario"
+  },
+  "group": {
+    "ru": "группа",
+    "es": "grupo"
+  },
+  "size": {
+    "ru": "размер",
+    "es": "tamaño"
+  },
+  "mtime": {
+    "ru": "изменён",
+    "es": "modificación"
+  },
+  "backups": {
+    "ru": "копии",
+    "es": "copias"
+  },
+  "ext": {
+    "ru": "расширение",
+    "es": "extensión"
+  },
+  "files": {
+    "ru": "файлы",
+    "es": "archivos"
+  },
+  "plain": {
+    "ru": "исходный размер",
+    "es": "sin comprimir"
+  },
+  "stored": {
+    "ru": "сохранено",
+    "es": "almacenado"
+  },
+  "ratio": {
+    "ru": "отношение",
+    "es": "proporción"
+  },
+  "measured": {
+    "ru": "измерено",
+    "es": "medido"
+  },
+  "decision": {
+    "ru": "решение",
+    "es": "decisión"
+  },
+  "signature": {
+    "ru": "сигнатура",
+    "es": "firma"
+  },
+  "unfinished, the next backup continues it": {
+    "ru": "не завершена, продолжится при следующем запуске backup",
+    "es": "sin terminar; se reanudará en la próxima copia"
+  },
+  "Backups": {
+    "ru": "Резервные копии",
+    "es": "Copias de seguridad"
+  },
+  "Versions of %s": {
+    "ru": "Версии %s",
+    "es": "Versiones de %s"
+  },
+  "none in backup %d": {
+    "ru": "в копии %d нет версий",
+    "es": "ninguna en la copia %d"
+  },
+  "Entries of %s": {
+    "ru": "Содержимое %s",
+    "es": "Contenido de %s"
+  },
+  "Entries of %s in backup %d": {
+    "ru": "Содержимое %s в копии %d",
+    "es": "Contenido de %s en la copia %d"
+  },
+  "none": {
+    "ru": "нет",
+    "es": "ninguno"
+  },
+  "The newest versions of %d files, by extension": {
+    "ru": "Последние версии файлов (%d) по расширениям",
+    "es": "Últimas versiones de %d archivos, por extensión"
+  },
+  "Signatures the backups measured %s or more of": {
+    "ru": "Сигнатуры с объёмом измерений не менее %s",
+    "es": "Firmas con al menos %s de datos medidos"
+  },
+  "total": {
+    "ru": "итого",
+    "es": "total"
+  },
+  "(%d others)": {
+    "ru": "(прочих: %d)",
+    "es": "(otras: %d)"
+  },
+  "(none)": {
+    "ru": "(без расширения)",
+    "es": "(sin extensión)"
+  },
+  "best": {
+    "ru": "сжимать",
+    "es": "comprimir"
+  },
+  "as is": {
+    "ru": "без сжатия",
+    "es": "sin comprimir"
+  },
+  "path %s was never backed up": {
+    "ru": "путь %s не встречается ни в одной копии",
+    "es": "ninguna copia contiene la ruta %s"
+  },
+  "no backup %q; there are: %s": {
+    "ru": "нет копии %q; доступны: %s",
+    "es": "no se encontró la copia %q; disponibles: %s"
+  }
+}

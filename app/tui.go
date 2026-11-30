@@ -1,117 +1,17 @@
 package app
 
 import (
-	"cmp"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 )
 
 // The pictures of the progress display, as pure functions of a screen so
 // that they are tested without a terminal: renderStatus for the status
 // line, renderTUI for the full screen. One rune is taken as one cell.
-
-// screen is one frame's worth of state.
-type screen struct {
-	v        view
-	task     *taskView // instead of v, for a command other than backup
-	upkeep   upkeepView
-	phase    string
-	stopping bool
-	events   []event
-	scan     scanView
-	now      time.Time
-	rate     float64 // work bytes per second lately, 0 if unknown
-	up       upScreen
-	upRate   float64 // bytes sent per second lately, 0 if unknown
-	upBusy   float64 // how full the uploads were lately, 0 to 1
-}
-
-// upScreen is the uploads as the display reads them: see uploadGauge.
-type upScreen struct {
-	known        bool // the walk is about to start or has
-	max          int
-	budget       int64
-	parts, bytes int64
-	counts       bool  // the storage counts what it sends
-	sent         int64 // what it has sent, if it counts
-}
-
-// busy is how full the uploads are: the parts in flight of the most, or
-// their bytes of the budget, whichever is nearer to holding the next
-// part back.
-func (u upScreen) busy() float64 {
-	if u.max <= 0 {
-		return 0
-	}
-	b := float64(u.parts) / float64(u.max)
-	if u.budget > 0 {
-		b = max(b, float64(u.bytes)/float64(u.budget))
-	}
-	return min(b, 1)
-}
-
-// rated is what the rate is of: the bytes of a backup read, or the work
-// of a task.
-func (s *screen) rated() int64 {
-	if s.task != nil {
-		done, _ := s.task.work()
-		return done
-	}
-	return s.v.workDone
-}
-
-// work returns the bytes done and the total expected so far.
-func (s *screen) work() (done, total int64) {
-	done = s.v.workDone
-	return done, max(s.scan.toRead+s.v.workExtra, done)
-}
-
-func (s *screen) fraction() float64 {
-	done, total := s.work()
-	if total == 0 {
-		if s.scan.done {
-			return 1
-		}
-		return 0
-	}
-	return float64(done) / float64(total)
-}
-
-// eta is the time left, or false while it is unknown. It prices what is
-// left by what the run has taken so far, not by the speed of late, which
-// falls by orders of magnitude in a directory of small files (spec,
-// section 9.3): the files and bytes expected to be read at the costs of
-// costFit, the other paths at the time the walk spent outside the files
-// read, per path; saving the database and waiting for uploads between
-// paths go with the latter.
-func (s *screen) eta() (time.Duration, bool) {
-	v := &s.v
-	if !s.scan.done || v.walkStarted.IsZero() {
-		return 0, false
-	}
-	done, total := s.work()
-	bytesLeft := float64(total - done)
-	filesLeft := float64(max(s.scan.toReadFiles-v.filesDone, 0))
-	pathsLeft := float64(max(s.scan.items-v.items, 0))
-	perFile, perByte, ok := v.fit.costs()
-	if !ok && (filesLeft > 0 || bytesLeft > 0) {
-		return 0, false
-	}
-	walked, others := s.now.Sub(v.walkStarted).Seconds(), float64(v.items)-v.fit.n
-	if v.file != "" { // neither read nor another path yet
-		walked -= s.now.Sub(v.fileStarted).Seconds()
-		others--
-	}
-	var perPath float64
-	if spent := walked - v.fit.sy; others > 0 && spent > 0 {
-		perPath = spent / others
-	}
-	left := perFile*filesLeft + perByte*bytesLeft + perPath*max(pathsLeft-filesLeft, 0)
-	return time.Duration(left * float64(time.Second)), true
-}
 
 // Styled lines
 
@@ -410,9 +310,9 @@ func mapLegend(v *view) tline {
 		if k == mapFailed && !failed {
 			continue
 		}
-		l = append(l, seg{plain.on(mapLook[k].st) | fillCell, "█"}, seg{plain, " " + mapLook[k].name + "  "})
+		l = append(l, seg{plain.on(mapLook[k].st) | fillCell, "█"}, seg{plain, " " + i18n.T(mapLook[k].name) + "  "})
 	}
-	return append(l, seg{plain.on(gray) | fillCell, "░"}, seg{plain, " not read"})
+	return append(l, seg{plain.on(gray) | fillCell, "░"}, seg{plain, " " + i18n.T("not read")})
 }
 
 // Text
@@ -452,37 +352,53 @@ func label(name string) seg { return seg{bold, fmt.Sprintf("%-*s", labelW, name)
 
 var indent = seg{plain, strings.Repeat(" ", labelW)}
 
-// backupPhase renders work outside the walk. The walk's fraction and ETA
-// say nothing about this work; only upkeep has its own measured progress.
-func backupPhase(s screen, w int) (tline, bool) {
+// displayPhase localizes the status only while rendering; the model keeps
+// the original phase used by progress consumers.
+func displayPhase(phase string) string {
+	if stage, ok := strings.CutPrefix(phase, "upkeep: "); ok {
+		return fmt.Sprintf(i18n.T("upkeep: %s"), i18n.T(stage))
+	}
+	return i18n.T(phase)
+}
+
+// phaseBar renders work outside the walk or task stage. The walk's fraction and ETA
+// say nothing about this work; only use measurements of the phase itself.
+func phaseBar(s screen, w int) (tline, bool) {
 	if s.phase == "" {
 		return nil, false
 	}
 	u := s.upkeep
-	if u.deadline.IsZero() {
-		return progressBar(w, 0, green).draw(s.phase + "…"), true
-	}
-	text := []string{fmt.Sprintf("Upkeep %d/%d", u.stage, u.stages)}
-	if left := u.deadline.Sub(s.now); left > 0 {
-		text = append(text, "budget left "+fmtDur(max(left, time.Second)))
-	} else {
-		text = append(text, "budget expired")
-	}
-	var fraction float64
-	if u.unit != "" {
-		text = append(text, fmt.Sprintf("%d/%d %s", u.done, u.total, u.unit))
-		if u.total > 0 {
-			fraction = float64(u.done) / float64(u.total)
+	// A measured phase (e.g. a checkpoint upload) has its own totals
+	// even when it interrupts an upkeep stage.
+	if u.deadline.IsZero() || s.phaseTotal > 0 {
+		text := displayPhase(s.phase) + "…"
+		var fraction float64
+		if s.phaseTotal > 0 {
+			fraction = float64(s.phaseDone) / float64(s.phaseTotal)
+			if s.phase == "uploading the database" {
+				text = fmt.Sprintf(i18n.T("%s of %s · %s"), fmtSize(int64(s.phaseDone)), fmtSize(int64(s.phaseTotal)), text)
+			}
+			text = fmt.Sprintf("%.1f%% · %s", fraction*100, text)
 		}
+		return progressBar(w, fraction, green).draw(text), true
 	}
-	text = append(text, strings.TrimPrefix(s.phase, "upkeep: ")+"…")
-	return progressBar(w, fraction, green).draw(strings.Join(text, " · ")), true
+	text := []string{fmt.Sprintf(i18n.T("Upkeep %d/%d"), u.stage, u.stages)}
+	if left := u.deadline.Sub(s.now); left > 0 {
+		text = append(text, i18n.T("budget left ")+fmtDur(max(left, time.Second)))
+	} else {
+		text = append(text, i18n.T("budget expired"))
+	}
+	if u.unit != "" {
+		text = append(text, fmt.Sprintf("%d/%d %s", u.done, u.total, i18n.T(u.unit)))
+	}
+	text = append(text, i18n.T(strings.TrimPrefix(s.phase, "upkeep: "))+"…")
+	return progressBar(w, u.fraction(), green).draw(strings.Join(text, " · ")), true
 }
 
 // renderStatus is the status line: a bar of the progress, w cells wide,
 // with the figures and the current path over it.
 func renderStatus(s screen, w int) tline {
-	if line, ok := backupPhase(s, w); ok {
+	if line, ok := phaseBar(s, w); ok {
 		return line
 	}
 	v := &s.v
@@ -490,16 +406,16 @@ func renderStatus(s screen, w int) tline {
 	text := []string{fmt.Sprintf("%.1f%%", s.fraction()*100)}
 	switch {
 	case !s.scan.done:
-		text = append(text, "counting…", fmt.Sprintf("%s read · %d paths", fmtSize(done), v.items))
+		text = append(text, i18n.T("counting…"), fmt.Sprintf(i18n.T("%s read · %d paths"), fmtSize(done), v.items))
 	default:
-		text = append(text, fmt.Sprintf("%s of %s", fmtSize(done), fmtSize(total)))
+		text = append(text, fmt.Sprintf(i18n.T("%s of %s"), fmtSize(done), fmtSize(total)))
 		if s.rate > 0 {
 			text = append(text, fmtSize(int64(s.rate))+"/s")
 		}
 		if eta, ok := s.eta(); ok {
-			text = append(text, "Walk ETA "+fmtDur(eta))
+			text = append(text, i18n.T("Walk ETA ")+fmtDur(eta))
 		}
-		text = append(text, fmt.Sprintf("%d of %d paths", v.items, max(s.scan.items, v.items)))
+		text = append(text, fmt.Sprintf(i18n.T("%d of %d paths"), v.items, max(s.scan.items, v.items)))
 	}
 	line := strings.Join(text, " · ")
 	path := v.file
@@ -518,27 +434,27 @@ func renderStatus(s screen, w int) tline {
 // the server holds the backup back, and more uploads may help; mostly
 // empty means reading and compressing do.
 func uploadsLine(s screen, bw int) tline {
-	l := tline{label("Uploads")}
+	l := tline{label(i18n.T("Uploads"))}
 	u, v := s.up, &s.v
 	if !u.known {
-		return append(l, seg{dim, "none yet"})
+		return append(l, seg{dim, i18n.T("none yet")})
 	}
 	// The budget is named when it is what holds the next part back.
-	text := []string{fmt.Sprintf("%d of %d sending, %s", u.parts, u.max, fmtSize(u.bytes))}
+	text := []string{fmt.Sprintf(i18n.T("%d of %d sending, %s"), u.parts, u.max, fmtSize(u.bytes))}
 	if u.max > 0 && u.budget > 0 && float64(u.bytes)/float64(u.budget) > float64(u.parts)/float64(u.max) {
-		text[0] += " of " + fmtSize(u.budget)
+		text[0] += i18n.T(" of ") + fmtSize(u.budget)
 	}
 	if s.upRate > 0 {
 		text = append(text, fmtSize(int64(s.upRate))+"/s")
 	}
-	text = append(text, fmt.Sprintf("%.0f%% full", s.upBusy*100))
+	text = append(text, fmt.Sprintf(i18n.T("%.0f%% full"), s.upBusy*100))
 	if v.upWaiting > 0 {
-		text = append(text, fmt.Sprintf("%d versions wait", v.upWaiting))
+		text = append(text, fmt.Sprintf(i18n.T("%d versions wait"), v.upWaiting))
 	}
 	// The walk counts these when it publishes, the parts sending are read
 	// live: a part may have landed in between.
 	if earlier := min(int64(v.upEarlier), u.parts); earlier > 0 {
-		text = append(text, fmt.Sprintf("%d of earlier files", earlier))
+		text = append(text, fmt.Sprintf(i18n.T("%d of earlier files"), earlier))
 	}
 	return append(l, progressBar(bw, s.upBusy, blue).draw(strings.Join(text, " · "))...)
 }
@@ -557,12 +473,12 @@ func renderTUI(s screen, w, h int) []tline {
 	}
 	title := tline{{bold, "simple-backuper"}}
 	if v.n > 0 {
-		title.add(plain, "  backup %d %q", v.n, v.name)
+		title.add(plain, i18n.T("  backup %d %q"), v.n, v.name)
 	} else {
-		title.add(plain, "  starting")
+		title.add(plain, "%s", i18n.T("  starting"))
 	}
 	if v.resumed {
-		title.add(yellow, "  continued")
+		title.add(yellow, "%s", i18n.T("  continued"))
 	}
 	if room := w - title.width() - utf8.RuneCountInString(clock) - 6; room >= 10 && v.storage != "" {
 		title.add(dim, "  → %s", shorten(v.storage, room))
@@ -572,82 +488,82 @@ func renderTUI(s screen, w, h int) []tline {
 
 	// Progress, the bars as wide as the screen
 	bw := max(10, w-labelW)
-	line, inPhase := backupPhase(s, bw)
+	line, inPhase := phaseBar(s, bw)
 	if !inPhase {
 		done, total := s.work()
 		text := []string{fmt.Sprintf("%.1f%%", s.fraction()*100)}
 		if !s.scan.done {
-			text = append(text, "counting…", fmt.Sprintf("%s read · %d paths, %d counted so far", fmtSize(done), v.items, s.scan.items))
+			text = append(text, i18n.T("counting…"), fmt.Sprintf(i18n.T("%s read · %d paths, %d counted so far"), fmtSize(done), v.items, s.scan.items))
 		} else {
 			if eta, ok := s.eta(); ok {
-				text = append(text, "Walk ETA "+fmtDur(eta))
+				text = append(text, i18n.T("Walk ETA ")+fmtDur(eta))
 			}
 			if s.rate > 0 {
 				text = append(text, fmtSize(int64(s.rate))+"/s")
 			}
-			text = append(text, fmt.Sprintf("%s of %s to read · %d of %d paths", fmtSize(done), fmtSize(total), v.items, max(s.scan.items, v.items)))
+			text = append(text, fmt.Sprintf(i18n.T("%s of %s to read · %d of %d paths"), fmtSize(done), fmtSize(total), v.items, max(s.scan.items, v.items)))
 		}
 		line = progressBar(bw, s.fraction(), green).draw(strings.Join(text, " · "))
 	}
-	add(append(tline{label("Progress")}, line...))
+	add(append(tline{label(i18n.T("Progress"))}, line...))
 	add(nil)
 
 	// Totals
 	st := &v.stats
-	add(append(tline{label("Data")}, shareBar(bw, v.plainNew, v.plainOld, green, cyan).draw(fmt.Sprintf("%s read: %s new · %s already in the storage",
+	add(append(tline{label(i18n.T("Data"))}, shareBar(bw, v.plainNew, v.plainOld, green, cyan).draw(fmt.Sprintf(i18n.T("%s read: %s new · %s already in the storage"),
 		fmtSize(v.plainNew+v.plainOld), fmtSize(v.plainNew), fmtSize(v.plainOld)))...))
 	var l tline
-	l = tline{label("Stored")}
-	l.add(plain, "%s of new data as %s", fmtSize(v.plainNew), fmtSize(v.storedNew))
+	l = tline{label(i18n.T("Stored"))}
+	l.add(plain, i18n.T("%s of new data as %s"), fmtSize(v.plainNew), fmtSize(v.storedNew))
 	if v.storedNew > 0 {
 		l.add(bold, ", %.2f×", float64(v.plainNew)/float64(v.storedNew))
 	}
-	l.add(plain, " · %d new parts · %d reused · %d splits", st.newParts, st.reusedParts, st.splits)
+	l.add(plain, i18n.T(" · %d new parts · %d reused · %d splits"), st.newParts, st.reusedParts, st.splits)
 	add(l)
-	l = tline{label("Paths")}
-	l.add(plain, "%d unchanged · %d new versions", st.unchanged, st.added)
+	l = tline{label(i18n.T("Paths"))}
+	l.add(plain, i18n.T("%d unchanged · %d new versions"), st.unchanged, st.added)
 	if st.resumed > 0 {
-		l.add(plain, " · %d done before the interruption", st.resumed)
+		l.add(plain, i18n.T(" · %d done before the interruption"), st.resumed)
 	}
-	l.add(map[bool]style{true: red, false: plain}[st.failed > 0], " · %d failed", st.failed)
-	l.add(plain, " · %d skipped", st.skipped)
+	l.add(map[bool]style{true: red, false: plain}[st.failed > 0], i18n.T(" · %d failed"), st.failed)
+	l.add(plain, i18n.T(" · %d skipped"), st.skipped)
 	add(l)
-	l = tline{label("Space")}
+	l = tline{label(i18n.T("Space"))}
 	var freed string
 	if v.deletedVersions > 0 {
-		freed = fmt.Sprintf(" · freed %s by deleting %d versions", fmtSize(v.deletedBytes), v.deletedVersions)
+		freed = fmt.Sprintf(i18n.T(" · freed %s by deleting %d versions"), fmtSize(v.deletedBytes), v.deletedVersions)
 	}
 	if v.spaceLimit > 0 {
-		l = append(l, progressBar(bw, float64(v.spaceUsed)/float64(v.spaceLimit), yellow).draw(fmt.Sprintf("%s of %s", fmtSize(v.spaceUsed), fmtSize(v.spaceLimit))+freed)...)
+		l = append(l, progressBar(bw, float64(v.spaceUsed)/float64(v.spaceLimit), yellow).draw(fmt.Sprintf(i18n.T("%s of %s"), fmtSize(v.spaceUsed), fmtSize(v.spaceLimit))+freed)...)
 	} else {
-		l.add(plain, "%s used, no limit", fmtSize(v.spaceUsed))
+		l.add(plain, i18n.T("%s used, no limit"), fmtSize(v.spaceUsed))
 		l.add(yellow, "%s", freed)
 	}
 	add(l)
-	l = tline{label("Saved")}
+	l = tline{label(i18n.T("Saved"))}
 	if v.checkpoints == 0 {
-		l.add(plain, "not yet")
+		l.add(plain, "%s", i18n.T("not yet"))
 	} else {
-		l.add(plain, "%d times, last %s ago, %s", v.checkpoints, fmtDur(s.now.Sub(v.lastCheckpoint)), fmtSize(v.checkpointSize))
+		l.add(plain, i18n.T("%d times, last %s ago, %s"), v.checkpoints, fmtDur(s.now.Sub(v.lastCheckpoint)), fmtSize(v.checkpointSize))
 	}
 	if !v.nextCheckpoint.IsZero() {
-		l.add(dim, " · next in about %s", fmtDur(max(0, v.nextCheckpoint.Sub(s.now))))
+		l.add(dim, i18n.T(" · next in about %s"), fmtDur(max(0, v.nextCheckpoint.Sub(s.now))))
 	}
 	add(l)
 	add(uploadsLine(s, bw))
 	add(nil)
 
 	// The file being read
-	l = tline{label("Now")}
+	l = tline{label(i18n.T("Now"))}
 	if inPhase {
-		l.add(plain, "%s", s.phase)
+		l.add(plain, "%s", displayPhase(s.phase))
 		add(l)
 		add(nil)
 		add(nil)
 	} else if v.file != "" {
 		l.add(plain, "%s", shorten(v.file, bw))
 		add(l)
-		add(append(tline{indent}, fileMap(v, bw).draw(fmt.Sprintf("%s of %s", fmtSize(v.fileRead), fmtSize(v.fileSize)))...))
+		add(append(tline{indent}, fileMap(v, bw).draw(fmt.Sprintf(i18n.T("%s of %s"), fmtSize(v.fileRead), fmtSize(v.fileSize)))...))
 		l = mapLegend(v)
 		if l.width()+labelW <= w {
 			l = append(tline{indent}, l...)
@@ -662,43 +578,34 @@ func renderTUI(s screen, w, h int) []tline {
 		add(nil)
 	}
 
-	footer := tline{{dim, "q: stop and save the progress"}}
+	footer := tline{{dim, i18n.T("q: stop and save the progress")}}
+	footer = s.pauseFooter(footer)
 	if s.stopping {
-		footer = tline{{yellow, "Stopping: saving the progress… q again to quit at once"}}
+		footer = tline{{yellow, i18n.T("Stopping: saving the progress… q again to quit at once")}}
 	}
 	room := h - len(lines) - 1
 
 	// Compression by extension, the largest first
-	type extRow struct {
-		ext string
-		extStat
-	}
-	var exts []extRow
-	for ext, e := range v.exts {
-		if e.plain > 0 {
-			exts = append(exts, extRow{ext, e})
-		}
-	}
-	slices.SortFunc(exts, func(a, b extRow) int { return cmp.Or(cmp.Compare(b.plain, a.plain), strings.Compare(a.ext, b.ext)) })
+	exts := extensionRows(v.exts)
 	if n := min(len(exts), room/3); n > 0 {
 		add(nil)
-		add(tline{{bold, "Compression of new data by extension"}})
+		add(tline{{bold, i18n.T("Compression of new data by extension")}})
 		for _, e := range exts[:n] {
-			name := "." + e.ext
-			if e.ext == "" {
-				name = "(none)"
+			name := "." + e.Extension
+			if e.Extension == "" {
+				name = i18n.T("(none)")
 			}
-			how := "best" // what the class chosen for its frames was
-			switch e.asIs {
+			how := i18n.T("best") // what the class chosen for its frames was
+			switch e.AsIs {
 			case 0:
-			case e.plain:
-				how = "as is"
+			case e.Plain:
+				how = i18n.T("as is")
 			default:
-				how = "mixed"
+				how = i18n.T("mixed")
 			}
-			l = tline{{plain, fmt.Sprintf("  %-9s %9s → %9s  %-5s  ", shorten(name, 9), fmtSize(e.plain), fmtSize(e.stored), how)}}
-			l = append(l, progressBar(16, 1-float64(e.stored)/float64(max(e.plain, 1)), green).draw(fmt.Sprintf("%.2f×", float64(e.plain)/float64(max(e.stored, 1))))...)
-			l.add(dim, " %d files", e.files)
+			text := fmt.Sprintf(i18n.T("%s · %.2f× · %s → %s · %s · %d files"), shorten(name, 9),
+				float64(e.Plain)/float64(max(e.Stored, 1)), fmtSize(e.Plain), fmtSize(e.Stored), how, e.Files)
+			l = append(tline{indent}, progressBar(bw, 1-float64(e.Stored)/float64(max(e.Plain, 1)), green).draw(text)...)
 			add(l)
 		}
 		room -= n + 2
@@ -707,23 +614,23 @@ func renderTUI(s screen, w, h int) []tline {
 	// Recent events, the latest last
 	if room >= 3 {
 		add(nil)
-		add(tline{{bold, "Recent"}})
+		add(tline{{bold, s.recentTitle()}})
 		evs := s.events[max(0, len(s.events)-(room-2)):]
 		for _, e := range evs {
 			st, what := plain, ""
 			switch e.kind {
 			case evError:
-				st, what = red, "error"
+				st, what = red, i18n.T("error")
 			case evStored:
-				st, what = green, "stored"
+				st, what = green, i18n.T("stored")
 			case evVersion:
-				st, what = cyan, "version"
+				st, what = cyan, i18n.T("version")
 			case evSkipped:
-				st, what = dim, "skipped"
+				st, what = dim, i18n.T("skipped")
 			case evUpkeep:
-				st, what = yellow, "upkeep"
+				st, what = yellow, i18n.T("upkeep")
 			case evDeleted:
-				st, what = magenta, "deleted"
+				st, what = magenta, i18n.T("deleted")
 			}
 			l = tline{{dim, "  " + e.at.Format("15:04:05") + "  "}}
 			l.add(st, "%-8s", what)
@@ -745,4 +652,15 @@ func renderTUI(s screen, w, h int) []tline {
 		lines = lines[:max(0, h-1)]
 	}
 	return append(lines, footer)
+}
+
+func (s screen) pauseFooter(footer tline) tline {
+	if s.canPause {
+		if s.paused {
+			footer = append(tline{{yellow, i18n.T("Pause requested · p: resume · ")}}, footer...)
+		} else {
+			footer.add(dim, "%s", i18n.T(" · p: pause"))
+		}
+	}
+	return footer
 }

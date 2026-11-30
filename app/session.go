@@ -15,6 +15,7 @@ import (
 
 	"github.com/dmitry-novozhilov/simple-backuper/config"
 	"github.com/dmitry-novozhilov/simple-backuper/crypt"
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 	"github.com/dmitry-novozhilov/simple-backuper/storage"
 )
@@ -37,7 +38,8 @@ type session struct {
 	phase   func(string)   // tells the display what is going on, nil without one
 	// uploading is the upload of the database going on, if any: it
 	// shows the failed attempts of the storage too.
-	uploading atomic.Pointer[uploadProgress]
+	uploadPhase func(string, int64, int64)
+	uploading   atomic.Pointer[uploadProgress]
 }
 
 // setPhase tells the display, if any, what is going on.
@@ -61,7 +63,7 @@ func newSession(ctx context.Context, env *Env) (*session, error) {
 	}
 	data, err := readSmall(ctx, st, meta.MetaName)
 	if errors.Is(err, storage.ErrNotFound) {
-		return nil, fmt.Errorf("storage %s has no %s: not initialized, or the wrong place", cfg.Storage, meta.MetaName)
+		return nil, fmt.Errorf(i18n.T("storage %s has no %s: not initialized, or the wrong place"), cfg.Storage, meta.MetaName)
 	}
 	if err != nil {
 		return nil, err
@@ -84,7 +86,7 @@ func openSession(ctx context.Context, env *Env) (*session, error) {
 
 func (s *session) keysFromConfig() error {
 	if !s.cfg.HasKeys {
-		return fmt.Errorf("config %s has no keys: run init or connect first", s.cfg.Path)
+		return fmt.Errorf(i18n.T("config %s has no keys: run init or connect first"), s.cfg.Path)
 	}
 	s.hk, s.signer = crypt.HostKeyFrom(s.cfg.HK), crypt.NewSigner(s.cfg.SignSeed)
 	s.signPub = s.signer.Public()
@@ -125,7 +127,7 @@ func (s *session) keysFromPassword(prompt string) (*crypt.Secrets, error) {
 	s.signer = crypt.NewSigner(secrets.SignSeed)
 	s.signPub = s.signer.Public()
 	if err := s.meta.Verify(s.signPub); err != nil {
-		return nil, fmt.Errorf("wrong password, or %s was not written by the owner of this password: %w", meta.MetaName, err)
+		return nil, fmt.Errorf(i18n.T("wrong password, or %s was not written by the owner of this password: %w"), meta.MetaName, err)
 	}
 	hk, err := secrets.Open(s.meta.HKSealed)
 	if err != nil {
@@ -214,7 +216,7 @@ func (p *downloadProgress) Read(b []byte) (int, error) {
 	p.n += int64(n)
 	if now := time.Now(); now.Sub(p.last) >= publishEvery {
 		p.last = now
-		text := fmt.Sprintf("downloading %s: %s of %s", p.name, fmtSize(p.n), fmtSize(p.total))
+		text := fmt.Sprintf(i18n.T("downloading %s: %s of %s"), p.name, fmtSize(p.n), fmtSize(p.total))
 		if secs := now.Sub(p.start).Seconds(); secs >= 1 {
 			text += fmt.Sprintf(", %s/s", fmtSize(int64(float64(p.n)/secs)))
 		}
@@ -243,10 +245,12 @@ func (s *session) retried(r storage.Retry) {
 // the bytes handed to the storage, and the last failed attempt until the
 // next bytes go, which they do once the part it was of has landed.
 type uploadProgress struct {
-	r     io.Reader
-	name  string
-	start time.Time
-	phase func(string)
+	total    int64
+	measured func(string, int64, int64)
+	r        io.Reader
+	name     string
+	start    time.Time
+	phase    func(string)
 
 	mu     sync.Mutex
 	n      int64
@@ -262,7 +266,7 @@ func (p *uploadProgress) Read(b []byte) (int, error) {
 		p.n += int64(n)
 		p.failed = ""
 	}
-	if now := time.Now(); now.Sub(p.last) >= publishEvery {
+	if now := time.Now(); now.Sub(p.last) >= publishEvery || (n > 0 && p.n == p.total) {
 		p.last = now
 		p.show(now)
 	}
@@ -272,22 +276,31 @@ func (p *uploadProgress) Read(b []byte) (int, error) {
 func (p *uploadProgress) retried(r storage.Retry) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.failed = fmt.Sprintf("attempt %d of %d failed: %s", r.Attempt, r.Of, r.Why)
+	p.failed = fmt.Sprintf(i18n.T("attempt %d of %d failed: %s"), r.Attempt, r.Of, r.Why)
 	if r.Part > 0 {
-		p.failed = fmt.Sprintf("part %d, %s", r.Part, p.failed)
+		p.failed = fmt.Sprintf(i18n.T("part %d, %s"), r.Part, p.failed)
 	}
 	p.show(time.Now())
 }
 
 func (p *uploadProgress) show(now time.Time) {
-	text := fmt.Sprintf("uploading %s: %s", p.name, fmtSize(p.n))
+	var text string
+	if p.total > 0 {
+		text = fmt.Sprintf(i18n.T("uploading %s: %s of %s"), p.name, fmtSize(p.n), fmtSize(p.total))
+	} else {
+		text = fmt.Sprintf(i18n.T("uploading %s: %s"), p.name, fmtSize(p.n))
+	}
 	if secs := now.Sub(p.start).Seconds(); secs >= 1 {
 		text += fmt.Sprintf(", %s/s", fmtSize(int64(float64(p.n)/secs)))
 	}
 	if p.failed != "" {
 		text += "; " + p.failed
 	}
-	p.phase(text)
+	if p.measured != nil {
+		p.measured(text, p.n, p.total)
+	} else {
+		p.phase(text)
+	}
 }
 
 // dropCopies removes the local copies of dumps: after connect or rekey

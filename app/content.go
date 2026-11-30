@@ -89,7 +89,7 @@ func (b *backup) store(ctx context.Context, path string, size int64) ([][32]byte
 	b.newFile(ext)
 	fw := &fileWriter{b: b, ext: ext}
 	for {
-		if err := ctx.Err(); err != nil {
+		if err := pausePoint(ctx); err != nil {
 			return nil, err // an interrupted run stops inside a large file too
 		}
 		f, err := src.next()

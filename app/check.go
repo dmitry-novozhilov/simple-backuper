@@ -85,6 +85,7 @@ func Check(ctx context.Context, env *Env, opts CheckOptions) error {
 	if prog == nil {
 		prog = newProgress()
 	}
+	ctx = prog.enablePause(ctx, opts.TUI)
 	title := "check"
 	switch {
 	case opts.Decrypt:
@@ -350,6 +351,9 @@ func (c *checker) parts(ctx context.Context, d *db.DB, have, packs map[[32]byte]
 	}
 	var lost, present []db.Part
 	err = d.ForEachPart(func(p *db.Part) error {
+		if err := pausePoint(ctx); err != nil {
+			return err
+		}
 		if p.Packed() {
 			if lostPacks[p.Pack] {
 				lost = append(lost, *p)
@@ -476,6 +480,9 @@ func (c *checker) read(ctx context.Context, present []db.Part, known []db.Pack) 
 	nparts := 0
 	for k := range n {
 		i := (first + k) % len(objects)
+		if err := pausePoint(ctx); err != nil {
+			return err
+		}
 		o := &objects[i]
 		c.prog.taskAt(o.name)
 		data, _, err := f.get(o.name)
@@ -718,7 +725,22 @@ func (f *checkFindings) add(kind, example string) {
 	}
 }
 
-func (f *checkFindings) print(env *Env) {
+func (f *checkFindings) print(env *Env, title string) {
+	if env.ReportTable != nil && f.total != 0 {
+		rows := [][]string{{"Finding", "Count", "Example"}}
+		for _, kind := range f.kinds {
+			group := f.groups[kind]
+			for i, example := range group.examples {
+				row := []string{"", "", example}
+				if i == 0 {
+					row[0], row[1] = kind, strconv.Itoa(group.count)
+				}
+				rows = append(rows, row)
+			}
+		}
+		env.ReportTable(title, rows)
+		return
+	}
 	for _, kind := range f.kinds {
 		group := f.groups[kind]
 		env.printf("%s: %d\n", kind, group.count)
@@ -738,22 +760,22 @@ func (c *checker) verdict() error {
 	for _, n := range c.notes {
 		c.env.printf("%s", n)
 	}
-	c.problems.print(c.env)
+	c.problems.print(c.env, "Storage problems")
 	differences := c.diskUnclear.total + c.diskDuring.total + c.diskLater.total
 	if differences > 0 {
 		c.env.printf("The backup walks a live tree; timestamps do not tell when each path was scanned.\n")
 	}
 	if c.diskUnclear.total > 0 {
 		c.env.printf("Disk differences with unclear timing: %d\n", c.diskUnclear.total)
-		c.diskUnclear.print(c.env)
+		c.diskUnclear.print(c.env, "Disk differences (timing unclear)")
 	}
 	if c.diskDuring.total > 0 {
 		c.env.printf("Likely changes during backup: %d\n", c.diskDuring.total)
-		c.diskDuring.print(c.env)
+		c.diskDuring.print(c.env, "Likely changes during backup")
 	}
 	if c.diskLater.total > 0 {
 		c.env.printf("Likely changes after backup: %d\n", c.diskLater.total)
-		c.diskLater.print(c.env)
+		c.diskLater.print(c.env, "Likely changes after backup")
 	}
 	problems := c.problems.total
 	switch {

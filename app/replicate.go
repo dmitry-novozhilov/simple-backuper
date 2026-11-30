@@ -12,6 +12,7 @@ import (
 
 	"github.com/dmitry-novozhilov/simple-backuper/config"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 	"github.com/dmitry-novozhilov/simple-backuper/storage"
 )
@@ -20,7 +21,6 @@ import (
 type ReplicateOptions struct {
 	To    string // the destination; the config's replica.storage when empty
 	Limit string // its size limit; replica.space_limit when empty
-	TUI   bool   // show the progress on a full screen instead of a status line
 
 	prog *progress // tests: what the display would read
 }
@@ -46,8 +46,7 @@ func Replicate(ctx context.Context, env *Env, opts ReplicateOptions) error {
 	return err
 }
 
-// replicate is the body of Replicate; cancel is what q on the full
-// screen calls.
+// replicate copies the selected groups without an interactive screen.
 func (s *session) replicate(ctx context.Context, cancel context.CancelFunc, opts ReplicateOptions) error {
 	var err error
 	to, limit := opts.To, s.cfg.Replica.SpaceLimit
@@ -70,7 +69,7 @@ func (s *session) replicate(ctx context.Context, cancel context.CancelFunc, opts
 	if prog == nil {
 		prog = newProgress()
 	}
-	disp, err := s.show(opts.TUI, prog, cancel, "replicate", s.cfg.Storage, to)
+	disp, err := s.show(false, prog, cancel, "replicate", s.cfg.Storage, to)
 	if err != nil {
 		return err
 	}
@@ -87,7 +86,7 @@ func (s *session) replicate(ctx context.Context, cancel context.CancelFunc, opts
 		return err
 	}
 	if st.empty() {
-		return fmt.Errorf("storage %s holds no backups", s.cfg.Storage)
+		return fmt.Errorf(i18n.T("storage %s holds no backups"), s.cfg.Storage)
 	}
 	// The database goes as the storage holds it: the newest dump and its
 	// deltas, signed objects that only the host could sign anew.
@@ -326,6 +325,9 @@ func inParallel(ctx context.Context, n, workers int, f func(ctx context.Context,
 	}
 feed:
 	for i := range n {
+		if pausePoint(ctx) != nil {
+			break
+		}
 		select {
 		case next <- i:
 		case <-ctx.Done():

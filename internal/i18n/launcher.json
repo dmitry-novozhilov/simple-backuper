@@ -1,0 +1,154 @@
+{
+  "About Simple Backuper": {
+    "es": "Acerca de Simple Backuper",
+    "ru": "О программе"
+  },
+  "Already have backups? Connect to their storage. Create storage only for a new archive.": {
+    "es": "¿Ya tiene copias? Conecte su almacenamiento. Créelo solo para un archivo nuevo.",
+    "ru": "Уже есть резервные копии? Подключите их хранилище. Создание предназначено только для нового архива."
+  },
+  "Cannot read the configuration": {
+    "es": "No se pudo leer la configuración",
+    "ru": "Не удалось прочитать конфигурацию"
+  },
+  "Change password": {
+    "es": "Cambiar contraseña",
+    "ru": "Изменить пароль"
+  },
+  "Change storage password": {
+    "es": "Cambiar la contraseña del almacenamiento",
+    "ru": "Смена пароля хранилища"
+  },
+  "Configuration": {
+    "es": "Configuración",
+    "ru": "Конфигурация"
+  },
+  "Connect existing storage": {
+    "es": "Conectar almacenamiento existente",
+    "ru": "Подключить существующее"
+  },
+  "Connect this host": {
+    "es": "Conectar este equipo",
+    "ru": "Подключить хост"
+  },
+  "Connect to an archive": {
+    "es": "Conectar con un archivo de respaldo",
+    "ru": "Подключение к архиву"
+  },
+  "Correct this file or start Simple Backuper with --config to use a different one.": {
+    "es": "Corrija este archivo o inicie Simple Backuper con --config para usar otro.",
+    "ru": "Исправьте этот файл или запустите Simple Backuper с параметром --config, чтобы выбрать другой."
+  },
+  "Create new storage": {
+    "es": "Crear almacenamiento nuevo",
+    "ru": "Создать новое"
+  },
+  "Create storage": {
+    "es": "Crear almacenamiento",
+    "ru": "Создать хранилище"
+  },
+  "Destination": {
+    "es": "Destino",
+    "ru": "Назначение"
+  },
+  "Enter an absolute path or an S3 address with a bucket.": {
+    "es": "Introduzca una ruta absoluta o una dirección S3 con un bucket.",
+    "ru": "Введите абсолютный путь или адрес S3 с именем бакета."
+  },
+  "For S3, use the AWS environment settings or an existing configuration file.": {
+    "es": "Para S3, use las variables de entorno de AWS o un archivo de configuración existente.",
+    "ru": "Для S3 используйте переменные окружения AWS или существующий файл конфигурации."
+  },
+  "Inclusion rules: %d. Open Rules to see which rule applies to a path.": {
+    "es": "Reglas de inclusión: %d. Abra Reglas para ver qué regla se aplica a una ruta.",
+    "ru": "Правил включения: %d. Откройте «Правила», чтобы узнать, какое правило действует для пути."
+  },
+  "Last backup in this session": {
+    "es": "Última copia de esta sesión",
+    "ru": "Последняя копия в этом сеансе"
+  },
+  "New backup": {
+    "es": "Nueva copia de seguridad",
+    "ru": "Новая копия"
+  },
+  "New storage": {
+    "es": "Nuevo almacenamiento",
+    "ru": "Новое хранилище"
+  },
+  "No completed backup in this session.": {
+    "es": "No hay copias completadas en esta sesión.",
+    "ru": "В этом сеансе ещё нет завершённых копий."
+  },
+  "No host configuration.": {
+    "es": "No hay configuración para este equipo.",
+    "ru": "Конфигурация хоста отсутствует."
+  },
+  "No paths are included. Open Rules to choose what to back up.": {
+    "es": "No hay rutas incluidas. Abra Reglas para elegir los datos.",
+    "ru": "Ни один путь не включён. Откройте «Правила», чтобы выбрать данные."
+  },
+  "Open previous backup report": {
+    "es": "Abrir el informe anterior",
+    "ru": "Открыть прошлый отчёт"
+  },
+  "Open rules": {
+    "es": "Abrir reglas",
+    "ru": "Открыть правила"
+  },
+  "Overview": {
+    "es": "Resumen",
+    "ru": "Обзор"
+  },
+  "Prepare backup": {
+    "es": "Preparar copia de seguridad",
+    "ru": "Снять резервную копию"
+  },
+  "Preview restore": {
+    "es": "Previsualizar restauración",
+    "ru": "Предпросмотр восстановления"
+  },
+  "Restore files": {
+    "es": "Restauración",
+    "ru": "Восстановление"
+  },
+  "Space limit": {
+    "es": "Límite de espacio",
+    "ru": "Лимит места"
+  },
+  "Start backup": {
+    "es": "Iniciar copia de seguridad",
+    "ru": "Начать копирование"
+  },
+  "Start verification": {
+    "es": "Iniciar verificación",
+    "ru": "Начать проверку"
+  },
+  "Storage address": {
+    "es": "Dirección del almacenamiento",
+    "ru": "Адрес хранилища"
+  },
+  "Storage history": {
+    "es": "Historial del almacenamiento",
+    "ru": "История хранения"
+  },
+  "Storage is not connected to this host.": {
+    "es": "El almacenamiento no está conectado a este equipo.",
+    "ru": "Хост не подключён к хранилищу."
+  },
+  "Storage settings": {
+    "es": "Almacenamiento",
+    "ru": "Хранилище"
+  },
+  "Tasks": {
+    "es": "Tareas",
+    "ru": "Задачи"
+  },
+  "Verify backup storage": {
+    "es": "Verificación",
+    "ru": "Проверка"
+  },
+  "Write restored files": {
+    "es": "Escribir archivos restaurados",
+    "ru": "Записать восстановленные файлы"
+  }
+}

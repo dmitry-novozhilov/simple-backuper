@@ -1,0 +1,434 @@
+{
+  "  backup %d %q": {
+    "es": "  copia %d %q",
+    "ru": "  копия %d %q"
+  },
+  "  continued": {
+    "es": "  reanudada",
+    "ru": "  продолжение"
+  },
+  "  starting": {
+    "es": "  iniciando",
+    "ru": "  запуск"
+  },
+  " of ": {
+    "es": " de ",
+    "ru": " из "
+  },
+  " · %d done before the interruption": {
+    "es": " · %d procesadas antes de la interrupción",
+    "ru": " · до прерывания обработано: %d"
+  },
+  " · %d failed": {
+    "es": " · %d fallidas",
+    "ru": " · ошибок: %d"
+  },
+  " · %d new parts · %d reused · %d splits": {
+    "es": " · %d partes nuevas · %d reutilizadas · %d divisiones",
+    "ru": " · новых частей: %d · повторно: %d · разбиений: %d"
+  },
+  " · %d skipped": {
+    "es": " · %d omitidas",
+    "ru": " · пропущено: %d"
+  },
+  " · freed %s by deleting %d versions": {
+    "es": " · %s liberados al eliminar %d versiones",
+    "ru": " · освобождено %s, удалено версий: %d"
+  },
+  " · next in about %s": {
+    "es": " · el próximo en unos %s",
+    "ru": " · следующее примерно через %s"
+  },
+  " · p: pause": {
+    "es": " · p: pausar",
+    "ru": " · p: пауза"
+  },
+  "%.0f%% full": {
+    "es": "%.0f%% ocupado",
+    "ru": "загрузка %.0f%%"
+  },
+  "%d of %d %s": {
+    "es": "%d de %d %s",
+    "ru": "%d из %d %s"
+  },
+  "%d of %d paths": {
+    "es": "%d de %d rutas",
+    "ru": "путей: %d из %d"
+  },
+  "%d of %d sending, %s": {
+    "es": "enviando %d de %d, %s",
+    "ru": "отправляется %d из %d, %s"
+  },
+  "%d of earlier files": {
+    "es": "%d de archivos anteriores",
+    "ru": "от предыдущих файлов: %d"
+  },
+  "%d times, last %s ago, %s": {
+    "es": "%d veces, la última hace %s, %s",
+    "ru": "раз: %d, последнее %s назад, %s"
+  },
+  "%d unchanged · %d new versions": {
+    "es": "%d sin cambios · %d versiones nuevas",
+    "ru": "без изменений: %d · новых версий: %d"
+  },
+  "%d versions wait": {
+    "es": "%d versiones en espera",
+    "ru": "версий в очереди: %d"
+  },
+  "%s of %s": {
+    "es": "%s de %s",
+    "ru": "%s из %s"
+  },
+  "%s of %s to read · %d of %d paths": {
+    "es": "%s de %s leídos · %d de %d rutas",
+    "ru": "прочитано %s из %s · путей: %d из %d"
+  },
+  "%s of %s · %s": {
+    "es": "%s de %s · %s",
+    "ru": "%s из %s · %s"
+  },
+  "%s of new data as %s": {
+    "es": "%s de datos nuevos ocupan %s",
+    "ru": "%s новых данных заняли %s"
+  },
+  "%s read · %d paths": {
+    "es": "%s leídos · %d rutas",
+    "ru": "прочитано %s · путей: %d"
+  },
+  "%s read · %d paths, %d counted so far": {
+    "es": "%s leídos · %d rutas, %d contadas hasta ahora",
+    "ru": "прочитано %s · путей: %d, найдено пока %d"
+  },
+  "%s read: %s new · %s already in the storage": {
+    "es": "%s leídos: %s nuevos · %s ya almacenados",
+    "ru": "прочитано %s: новых данных %s · уже в хранилище %s"
+  },
+  "%s used, no limit": {
+    "es": "%s usados, sin límite",
+    "ru": "занято %s, без ограничения"
+  },
+  "%s | arrows/hjkl: move  Tab: pane  [/]: snapshot  q: quit": {
+    "es": "%s | flechas/hjkl: mover  Tab: panel  [/]: instantánea  q: salir",
+    "ru": "%s | стрелки/hjkl: движение  Tab: панель  [/]: снимок  q: выход"
+  },
+  "%s · %.2f× · %s → %s · %s · %d files": {
+    "es": "%s · %.2f× · %s → %s · %s · %d archivos",
+    "ru": "%s · %.2f× · %s → %s · %s · файлов: %d"
+  },
+  "--tui needs a terminal on stdout": {
+    "es": "--tui requiere un terminal en stdout",
+    "ru": "--tui требует, чтобы stdout был терминалом"
+  },
+  "Data": {
+    "es": "Datos",
+    "ru": "Данные"
+  },
+  "Done": {
+    "es": "Hecho",
+    "ru": "Готово"
+  },
+  "Folders": {
+    "es": "Carpetas",
+    "ru": "Папки"
+  },
+  "From": {
+    "es": "Origen",
+    "ru": "Откуда"
+  },
+  "Now": {
+    "es": "Ahora",
+    "ru": "Сейчас"
+  },
+  "Paths": {
+    "es": "Rutas",
+    "ru": "Пути"
+  },
+  "Pause requested · p: resume · ": {
+    "es": "Pausa solicitada · p: reanudar · ",
+    "ru": "Запрошена пауза · p: продолжить · "
+  },
+  "Progress": {
+    "es": "Progreso",
+    "ru": "Ход работы"
+  },
+  "Recent · %s  [f: filter]": {
+    "es": "Eventos · %s  [f: filtrar]",
+    "ru": "События · %s  [f: фильтр]"
+  },
+  "Saved": {
+    "es": "Guardado",
+    "ru": "Сохранено"
+  },
+  "Snapshot: %s   Path: %s": {
+    "es": "Instantánea: %s   Ruta: %s",
+    "ru": "Снимок: %s   Путь: %s"
+  },
+  "Space": {
+    "es": "Espacio",
+    "ru": "Место"
+  },
+  "Stopping: saving the progress… q again to quit at once": {
+    "es": "Deteniendo: guardando el progreso… pulse q de nuevo para salir ya",
+    "ru": "Остановка: сохранение… нажмите q ещё раз для немедленного выхода"
+  },
+  "Stopping… q again to quit at once": {
+    "es": "Deteniendo… pulse q de nuevo para salir ya",
+    "ru": "Остановка… нажмите q ещё раз для немедленного выхода"
+  },
+  "To": {
+    "es": "Destino",
+    "ru": "Куда"
+  },
+  "Upkeep %d/%d": {
+    "es": "Mantenimiento %d/%d",
+    "ru": "Обслуживание %d/%d"
+  },
+  "all": {
+    "es": "todos",
+    "ru": "все"
+  },
+  "all (latest versions)": {
+    "es": "todas (últimas versiones)",
+    "ru": "все (последние версии)"
+  },
+  "budget expired": {
+    "es": "tiempo agotado",
+    "ru": "время истекло"
+  },
+  "checking disk": {
+    "es": "comprobando el disco",
+    "ru": "проверка диска"
+  },
+  "compacting packs": {
+    "es": "compactando paquetes",
+    "ru": "уплотнение пакетов"
+  },
+  "comparing": {
+    "es": "comparando",
+    "ru": "сравнение"
+  },
+  "comparing the database with the storage": {
+    "es": "comparando la base de datos con el almacenamiento",
+    "ru": "сравнение базы данных с хранилищем"
+  },
+  "compressing old parts again": {
+    "es": "volviendo a comprimir partes antiguas",
+    "ru": "повторное сжатие старых частей"
+  },
+  "copied": {
+    "es": "copiados",
+    "ru": "скопировано"
+  },
+  "copying": {
+    "es": "copiando",
+    "ru": "копирование"
+  },
+  "copying the database": {
+    "es": "copiando la base de datos",
+    "ru": "копирование базы данных"
+  },
+  "counting the oldest retained file versions": {
+    "es": "contando las versiones de archivo más antiguas que se conservan",
+    "ru": "подсчёт самых старых сохранённых версий файлов"
+  },
+  "counting…": {
+    "es": "contando…",
+    "ru": "подсчёт…"
+  },
+  "deleting the dumps the old keys signed": {
+    "es": "eliminando volcados firmados con las claves antiguas",
+    "ru": "удаление копий базы, подписанных старыми ключами"
+  },
+  "deleting what the config has left out for a week": {
+    "es": "eliminando versiones excluidas de la configuración desde hace una semana",
+    "ru": "удаление версий, исключённых из настроек неделю назад"
+  },
+  "deleting what the replica no longer needs": {
+    "es": "eliminando objetos que la réplica ya no necesita",
+    "ru": "удаление ненужных реплике объектов"
+  },
+  "incomplete": {
+    "es": "incompletos",
+    "ru": "неполных"
+  },
+  "likely during": {
+    "es": "probablemente durante",
+    "ru": "вероятно во время"
+  },
+  "likely later": {
+    "es": "probablemente después",
+    "ru": "вероятно после"
+  },
+  "listing the parts in the storage": {
+    "es": "enumerando partes en el almacenamiento",
+    "ru": "получение списка частей в хранилище"
+  },
+  "listing the replica": {
+    "es": "enumerando la réplica",
+    "ru": "чтение списка объектов реплики"
+  },
+  "listing the storage": {
+    "es": "enumerando el almacenamiento",
+    "ru": "чтение списка объектов хранилища"
+  },
+  "loading the database": {
+    "es": "cargando la base de datos",
+    "ru": "загрузка базы данных"
+  },
+  "none yet": {
+    "es": "aún no hay",
+    "ru": "пока нет"
+  },
+  "not yet": {
+    "es": "aún no",
+    "ru": "пока нет"
+  },
+  "nothing yet": {
+    "es": "aún nada",
+    "ru": "пока ничего"
+  },
+  "objects": {
+    "es": "objetos",
+    "ru": "объектов"
+  },
+  "opening the storage": {
+    "es": "abriendo el almacenamiento",
+    "ru": "открытие хранилища"
+  },
+  "ordering the parts for replicas": {
+    "es": "ordenando partes para las réplicas",
+    "ru": "упорядочивание частей для реплик"
+  },
+  "ordering the versions for deletion under the space limit": {
+    "es": "ordenando las versiones que se eliminarán para respetar el límite de espacio",
+    "ru": "сортировка версий для удаления при нехватке места"
+  },
+  "packing small parts": {
+    "es": "empaquetando partes pequeñas",
+    "ru": "упаковка мелких частей"
+  },
+  "packs": {
+    "es": "paquetes",
+    "ru": "пакетов"
+  },
+  "parts": {
+    "es": "partes",
+    "ru": "частей"
+  },
+  "paths": {
+    "es": "rutas",
+    "ru": "путей"
+  },
+  "planning": {
+    "es": "planificando",
+    "ru": "планирование"
+  },
+  "problems": {
+    "es": "problemas",
+    "ru": "проблем"
+  },
+  "q: close · j/k: scroll · space/b: page · h/l: pan · line %d/%d": {
+    "es": "q: cerrar · j/k: desplazar · espacio/b: página · h/l: lateral · línea %d/%d",
+    "ru": "q: закрыть · j/k: строки · пробел/b: страницы · h/l: по горизонтали · строка %d/%d"
+  },
+  "q: stop": {
+    "es": "q: detener",
+    "ru": "q: остановить"
+  },
+  "q: stop and save the progress": {
+    "es": "q: detener y guardar el progreso",
+    "ru": "q: остановить и сохранить результат"
+  },
+  "reading the names": {
+    "es": "leyendo los nombres",
+    "ru": "чтение имён"
+  },
+  "reading the newest versions": {
+    "es": "leyendo las versiones más recientes",
+    "ru": "чтение последних версий"
+  },
+  "removing old database dumps": {
+    "es": "eliminando volcados antiguos de la base de datos",
+    "ru": "удаление старых копий базы данных"
+  },
+  "removing unreferenced parts": {
+    "es": "eliminando partes sin referencias",
+    "ru": "удаление неиспользуемых частей"
+  },
+  "restoring": {
+    "es": "restaurando",
+    "ru": "восстановление"
+  },
+  "rewriting the names in the database in a shorter form": {
+    "es": "abreviando los nombres en la base de datos",
+    "ru": "сокращение имён в базе данных"
+  },
+  "saving the database": {
+    "es": "guardando la base de datos",
+    "ru": "сохранение базы данных"
+  },
+  "sealing the keys to the new password": {
+    "es": "cifrando las claves con la nueva contraseña",
+    "ru": "шифрование ключей новым паролем"
+  },
+  "selecting paths of the backup to check against disk": {
+    "es": "seleccionando rutas de la copia para compararlas con el disco",
+    "ru": "выбор путей резервной копии для сравнения с диском"
+  },
+  "simple-backuper: quit": {
+    "es": "simple-backuper: salida",
+    "ru": "simple-backuper: выход"
+  },
+  "simple-backuper: quit without saving the progress": {
+    "es": "simple-backuper: salida sin guardar el progreso",
+    "ru": "simple-backuper: выход без сохранения результата"
+  },
+  "starting…": {
+    "es": "iniciando…",
+    "ru": "запуск…"
+  },
+  "to write": {
+    "es": "por escribir",
+    "ru": "к записи"
+  },
+  "unclear": {
+    "es": "inciertos",
+    "ru": "неясно"
+  },
+  "updating priorities from the config: reading the paths": {
+    "es": "actualizando las prioridades de la configuración: leyendo las rutas",
+    "ru": "обновление приоритетов из настроек: чтение путей"
+  },
+  "upkeep: %s": {
+    "es": "mantenimiento: %s",
+    "ru": "обслуживание: %s"
+  },
+  "uploading the database": {
+    "es": "subiendo la base de datos",
+    "ru": "отправка базы данных"
+  },
+  "waiting for file uploads": {
+    "es": "esperando el envío de archivos",
+    "ru": "ожидание отправки файлов"
+  },
+  "written": {
+    "es": "escritos",
+    "ru": "записано"
+  },
+  "Enter a non-negative integer.": {
+    "ru": "Введите целое неотрицательное число.",
+    "es": "Introduzca un entero no negativo."
+  },
+  "File priorities: %s": {
+    "ru": "Приоритеты файлов: %s",
+    "es": "Prioridades de archivos: %s"
+  },
+  "arrows/hjkl: browse  e: edit priority  q: quit": {
+    "ru": "стрелки/hjkl: навигация  e: приоритет  q: выход",
+    "es": "flechas/hjkl: navegar  e: prioridad  q: salir"
+  },
+  "Priority (0 excludes): %s   Enter: save  c: cancel": {
+    "ru": "Приоритет (0 исключает): %s   Enter: сохранить  c: отменить",
+    "es": "Prioridad (0 excluye): %s   Enter: guardar  c: cancelar"
+  }
+}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/dmitry-novozhilov/simple-backuper/compression"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 	"github.com/dmitry-novozhilov/simple-backuper/part"
 )
 
@@ -76,7 +77,7 @@ func (s *session) withStatsDB(ctx context.Context, read func(*db.DB) error) erro
 		return err
 	}
 	if st.empty() {
-		return fmt.Errorf("storage %s holds no backups", s.cfg.Storage)
+		return fmt.Errorf(i18n.T("storage %s holds no backups"), s.cfg.Storage)
 	}
 	d, err := s.loadDB(ctx, st)
 	if err != nil {
@@ -91,128 +92,178 @@ func (s *session) withStatsDB(ctx context.Context, read func(*db.DB) error) erro
 	return read(d)
 }
 
+type extensionStats struct {
+	Name                         string
+	Files, Plain, Stored, Frames int64
+	Measured                     int64
+	HasMeasurement, AsIs         bool
+}
+
+type compressionReport struct {
+	Extensions []extensionStats
+	Others     extensionStats
+	OtherCount int
+	Total      extensionStats
+	Min        int64
+	Signatures []compression.Class
+	PairCount  int
+}
+
 func (s *session) compressionStats(ctx context.Context, d *db.DB, prog *progress, disp *display) error {
-	env := s.env
+	data, err := s.collectCompression(ctx, d, prog)
+	if err != nil {
+		return err
+	}
+	disp.stop()
+	data.render(s.env)
+	return nil
+}
+
+func (s *session) collectCompression(ctx context.Context, d *db.DB, prog *progress) (*compressionReport, error) {
 	s.setPhase("reading the newest versions")
 	files, err := d.AllFiles()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	byID := make(map[int64]db.File, len(files))
 	for _, f := range files {
 		byID[f.ID] = f
 	}
-	contents, err := d.NewestContents()
+	contents, err := d.NewestContents(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	type ext struct {
-		name                         string
-		files, plain, stored, frames int64
+	byExt := map[string]*extensionStats{}
+	if prog != nil {
+		prog.taskStage("reading the names", "files", int64(len(contents)), 0)
 	}
-	byExt := map[string]*ext{}
-	prog.taskStage("reading the names", "files", int64(len(contents)), 0)
 	for i, c := range contents {
 		if i%1000 == 0 {
 			if err := ctx.Err(); err != nil {
-				return errors.New("interrupted")
+				return nil, errors.New("interrupted")
 			}
-			prog.taskDo(func(t *taskView) { t.items = int64(i) })
+			if prog != nil {
+				prog.taskDo(func(t *taskView) { t.items = int64(i) })
+			}
 		}
 		f, ok := byID[c.FileID]
 		if !ok {
-			return fmt.Errorf("version of file %d, which the database lacks", c.FileID)
+			return nil, fmt.Errorf("version of file %d, which the database lacks", c.FileID)
 		}
 		name, err := s.hk.DecryptName(idCtx(f.ParentID), f.Name)
 		if err != nil {
-			return fmt.Errorf("file %d: %w", f.ID, err)
+			return nil, fmt.Errorf("file %d: %w", f.ID, err)
 		}
-		e := byExt[compression.Ext(string(name))]
+		extension := compression.Ext(string(name))
+		e := byExt[extension]
 		if e == nil {
-			e = &ext{name: compression.Ext(string(name))}
-			byExt[e.name] = e
+			e = &extensionStats{Name: extension}
+			byExt[extension] = e
 		}
-		e.files++
-		e.plain += c.Size
-		e.stored += c.Stored
-		e.frames += c.Frames
+		e.Files++
+		e.Plain += c.Size
+		e.Stored += c.Stored
+		e.Frames += c.Frames
 	}
-	var exts []*ext
-	others, total := &ext{}, &ext{name: "total"}
-	nOthers := 0
-	add := func(to, e *ext) {
-		to.files += e.files
-		to.plain += e.plain
-		to.stored += e.stored
-		to.frames += e.frames
+	if prog != nil {
+		prog.taskDo(func(t *taskView) { t.items = int64(len(contents)) })
 	}
-	for _, e := range byExt {
-		if e.plain < statsMinRow {
-			nOthers++
-			add(others, e)
-		} else {
-			exts = append(exts, e)
-		}
-		add(total, e)
-	}
-	others.name = fmt.Sprintf("(%d others)", nOthers)
-	slices.SortFunc(exts, func(a, b *ext) int { return cmp.Or(cmp.Compare(b.plain, a.plain), cmp.Compare(a.name, b.name)) })
+	data := &compressionReport{}
 	zs, err := s.readStats(d, 0)
 	if err != nil {
-		env.errorf("the compression statistics do not read: %v\n", err)
+		s.env.errorf("the compression statistics do not read: %v\n", err)
 	}
-	rows := [][]string{{"ext", "files", "plain", "stored", "ratio", "measured", "decision"}}
-	row := func(e *ext, measured, decision string) {
-		name := e.name
-		if name == "" {
-			name = "(none)"
+	if zs != nil {
+		data.Min = zs.Min
+		for _, c := range zs.Classes() {
+			switch {
+			case c.Kind == compression.Pair:
+				data.PairCount++
+			case c.Kind == compression.Sig && c.Plain >= data.Min:
+				data.Signatures = append(data.Signatures, c)
+			}
 		}
-		rows = append(rows, []string{name, fmt.Sprint(e.files), fmtSize(e.plain), fmtSize(e.stored),
-			ratio(e.stored-e.frames*(part.HeaderLen+part.TagLen), e.plain), measured, decision})
 	}
-	for _, e := range exts {
-		measured, decision := "-", "-"
+	for _, e := range byExt {
+		data.Total.add(e)
+		if e.Plain < statsMinRow {
+			data.OtherCount++
+			data.Others.add(e)
+			continue
+		}
 		if zs != nil {
-			measured, decision = judged(zs, zs.Class(compression.Extension, e.name, ""))
+			if c := zs.Class(compression.Extension, e.Name, ""); c != nil {
+				e.Measured, e.HasMeasurement = c.Plain, true
+				e.AsIs = c.Plain >= zs.Min && !c.Worth()
+			}
+		}
+		data.Extensions = append(data.Extensions, *e)
+	}
+	slices.SortFunc(data.Extensions, func(a, b extensionStats) int {
+		return cmp.Or(cmp.Compare(b.Plain, a.Plain), cmp.Compare(a.Name, b.Name))
+	})
+	return data, nil
+}
+
+func (e *extensionStats) add(other *extensionStats) {
+	e.Files += other.Files
+	e.Plain += other.Plain
+	e.Stored += other.Stored
+	e.Frames += other.Frames
+}
+
+func (data *compressionReport) render(env *Env) {
+	rows := [][]string{{"ext", "files", "plain", "stored", "ratio", "measured", "decision"}}
+	row := func(e extensionStats, measured, decision string) {
+		name := e.Name
+		if name == "" {
+			name = i18n.T("(none)")
+		}
+		rows = append(rows, []string{name, fmt.Sprint(e.Files), fmtSize(e.Plain), fmtSize(e.Stored),
+			ratio(e.Stored-e.Frames*(part.HeaderLen+part.TagLen), e.Plain), measured, decision})
+	}
+	for _, e := range data.Extensions {
+		measured, decision := "-", "-"
+		if data.Min > 0 {
+			decision = i18n.T("best")
+			if e.HasMeasurement {
+				measured = fmtSize(e.Measured)
+			}
+			if e.AsIs {
+				decision = i18n.T("as is")
+			}
 		}
 		row(e, measured, decision)
 	}
-	if others.files > 0 {
+	if data.Others.Files > 0 {
+		others := data.Others
+		others.Name = fmt.Sprintf(i18n.T("(%d others)"), data.OtherCount)
 		row(others, "", "")
 	}
+	total := data.Total
+	total.Name = i18n.T("total")
 	row(total, "", "")
-	disp.stop()
-	env.printf("The newest versions of %d files, by extension:\n", total.files)
-	table(env.out(), rows, 1, 2, 3, 4, 5)
+	env.showTable(fmt.Sprintf(i18n.T("The newest versions of %d files, by extension"), total.Files), rows, "", 1, 2, 3, 4, 5)
 	env.printf("ratio: frame bodies to plaintext, without the %d bytes of header and tag of each frame; 1.000 is stored as is\n", part.HeaderLen+part.TagLen)
 	env.printf("(N others): extensions under %s each\n", fmtSize(statsMinRow))
-	if zs == nil {
+	if data.Min == 0 {
 		env.printf("No compression statistics yet: backups gather them\n")
-		return nil
+		return
 	}
 	env.printf("measured, decision: what the backups compressed of the extension, and what they do with it by the extension alone;\n")
-	env.printf("    under %s measured a class is compressed at best, which measures it, and a file is judged first\n", fmtSize(zs.Min))
+	env.printf("    under %s measured a class is compressed at best, which measures it, and a file is judged first\n", fmtSize(data.Min))
 	env.printf("    by its extension with its signature, then by its signature, then by its extension\n")
 
 	rows = [][]string{{"signature", "measured", "ratio", "decision"}}
-	pairs := 0
-	for _, c := range zs.Classes() {
-		switch {
-		case c.Kind == compression.Pair:
-			pairs++
-		case c.Kind == compression.Sig && c.Plain >= zs.Min:
-			_, decision := judged(zs, &c)
-			rows = append(rows, []string{c.Sig, fmtSize(c.Plain), ratio(c.Out, c.Plain), decision})
+	for _, c := range data.Signatures {
+		decision := i18n.T("best")
+		if !c.Worth() {
+			decision = i18n.T("as is")
 		}
+		rows = append(rows, []string{c.Sig, fmtSize(c.Plain), ratio(c.Out, c.Plain), decision})
 	}
-	env.printf("\nSignatures the backups measured %s or more of:\n", fmtSize(zs.Min))
-	if len(rows) == 1 {
-		env.printf("none\n")
-	} else {
-		table(env.out(), rows, 1, 2)
-	}
-	env.printf("signature: %s, or the first 4 bytes of a file in hex; the statistics also hold %d pairs of extension and signature\n", compression.Text, pairs)
-	return nil
+	env.showTable("\n"+fmt.Sprintf(i18n.T("Signatures the backups measured %s or more of"), fmtSize(data.Min)), rows, i18n.T("none"), 1, 2)
+	env.printf("signature: %s, or the first 4 bytes of a file in hex; the statistics also hold %d pairs of extension and signature\n", compression.Text, data.PairCount)
 }
 
 // ratio is out to plain with three decimals, "-" for nothing.
@@ -221,16 +272,4 @@ func ratio(out, plain int64) string {
 		return "-"
 	}
 	return fmt.Sprintf("%.3f", float64(out)/float64(plain))
-}
-
-// judged is what a class has measured and what it decides, best when it
-// has not measured enough to decide.
-func judged(zs *compression.Stats, c *compression.Class) (measured, decision string) {
-	if c == nil {
-		return "-", "best"
-	}
-	if c.Plain >= zs.Min && !c.Worth() {
-		return fmtSize(c.Plain), "as is"
-	}
-	return fmtSize(c.Plain), "best"
 }

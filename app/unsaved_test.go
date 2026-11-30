@@ -172,3 +172,19 @@ func TestUploadProgress(t *testing.T) {
 		t.Errorf("phase after the next bytes: %q", phase)
 	}
 }
+
+func TestMeasuredUploadSnapshot(t *testing.T) {
+	model := newProgress()
+	u := &uploadProgress{r: strings.NewReader("abcdef"), name: "db/1", total: 6, start: time.Now(), measured: model.uploadPhase}
+	buf := make([]byte, 3)
+	for _, want := range []float64{.5, 1} {
+		if _, err := io.ReadFull(u, buf); err != nil {
+			t.Fatal(err)
+		}
+		frame := model.read(time.Now())
+		s := frame.snapshot()
+		if !s.FractionKnown || s.Fraction != want || s.BytesTotal != 6 || s.ItemsTotal != 0 || !strings.Contains(s.Phase, "of 6 B") {
+			t.Fatalf("upload snapshot: %+v", s)
+		}
+	}
+}

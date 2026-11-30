@@ -1,5 +1,6 @@
 # Targets: test (vet, gofmt, tests), race, cover, fuzz, build, install, uninstall, clean,
-# test-s3 (the S3 tests against Garage and RustFS, see scripts/test-s3.sh).
+# test-s3 (the S3 tests against Garage and RustFS, see scripts/test-s3.sh),
+# gui / test-gui (optional; C++17, pkg-config and Qt 6 Widgets required).
 #
 # make install puts the binary into the first directory of $PATH that is
 # absolute, exists, is writable and is not an sbin, and says where.
@@ -14,6 +15,7 @@ FUZZ_MINIMIZE ?= 2s
 FUZZ_FLAGS = -run '^$$' -fuzztime=$(FUZZTIME) -fuzzminimizetime=$(FUZZ_MINIMIZE) -parallel=$(FUZZ_WORKERS)
 
 .PHONY: all test race cover fuzz fuzz-history fuzz-retention build install uninstall clean test-s3
+.PHONY: gui test-gui
 
 all: test build
 
@@ -42,6 +44,13 @@ test-s3:
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) .
+
+# Qt never enters the static CLI or the default test/build targets.
+gui:
+	CGO_ENABLED=1 go build -tags gui -ldflags "$(LDFLAGS)" -o $(BIN)-gui ./cmd/simple-backuper-gui
+
+test-gui:
+	QT_QPA_PLATFORM=offscreen CGO_ENABLED=1 go test -tags gui ./cmd/simple-backuper-gui
 
 # path_dirs lists the candidate directories of $PATH, one per line.
 define path_dirs
@@ -77,4 +86,4 @@ uninstall:
 	rm -f "$$dir/$(BIN)" && echo "removed $$dir/$(BIN)"
 
 clean:
-	rm -f $(BIN) cover.out
+	rm -f $(BIN) $(BIN)-gui cover.out

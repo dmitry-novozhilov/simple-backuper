@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 )
 
@@ -25,7 +26,7 @@ func (b *backup) refreshPriorities() (int, error) {
 	}
 	done := 0
 	say := func() {
-		b.prog.setPhase(fmt.Sprintf("updating priorities from the config: %d of %d paths", done, len(files)))
+		b.prog.countedPhase(fmt.Sprintf(i18n.T("updating priorities from the config: %d of %d paths"), done, len(files)), done, len(files))
 	}
 	say()
 	children := map[int64][]int{}
@@ -54,7 +55,7 @@ func (b *backup) refreshPriorities() (int, error) {
 		}
 	}
 	walk(0, "")
-	b.prog.setPhase(fmt.Sprintf("updating priorities from the config: writing %d changed", len(changed)))
+	b.prog.setPhase(fmt.Sprintf(i18n.T("updating priorities from the config: writing %d changed"), len(changed)))
 	if err := b.d.SetPriorities(changed); err != nil {
 		return 0, err
 	}

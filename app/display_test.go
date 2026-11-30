@@ -6,7 +6,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -66,6 +65,44 @@ func TestRenderStatus(t *testing.T) {
 	s.phase = "saving the database"
 	if l := renderStatus(s, 120).render(120, noColor); !strings.Contains(l, "saving the database…") || strings.ContainsAny(l, "%█") || strings.Contains(l, "holiday") {
 		t.Errorf("status line in a phase, without the file last read: %q", l)
+	}
+}
+
+// The same measured phase replaces walk or task progress in both displays.
+func TestRenderDatabaseUpload(t *testing.T) {
+	s := sampleScreen()
+	s.task = sampleTask().task
+	s.phase, s.phaseDone, s.phaseTotal = "uploading the database", 2e6, 5e6
+	const width = 100
+	var rows []tline
+	rows = append(rows, renderStatus(s, width), renderTaskStatus(s, width))
+	for _, screen := range [][]tline{renderTUI(s, width, 24), renderTaskTUI(s, width, 24)} {
+		for _, l := range screen {
+			if len(l) > 0 && l[0] == label("Progress") {
+				rows = append(rows, l[1:])
+			}
+		}
+	}
+	if len(rows) != 4 {
+		t.Fatalf("found %d progress bars, want 4", len(rows))
+	}
+	for _, row := range rows {
+		if got := row.render(width, noColor); !strings.Contains(got, "40.0% · 2.0 MB of 5.0 MB · uploading the database…") {
+			t.Errorf("upload progress: %q", got)
+		}
+		filled := 0
+		for _, seg := range row {
+			switch seg.st >> bgShift & 15 {
+			case green:
+				filled += utf8.RuneCountInString(seg.text)
+			case gray:
+			default:
+				t.Errorf("text outside upload bar: %q", seg.text)
+			}
+		}
+		if filled != row.width()*2/5 {
+			t.Errorf("%d of %d upload cells filled, want 40%%", filled, row.width())
+		}
 	}
 }
 
@@ -163,8 +200,8 @@ func TestRenderTUI(t *testing.T) {
 		t.Errorf("an extension without new data is listed:\n%s", all)
 	}
 	// How each extension was stored: compressed at best, or as is.
-	for _, want := range []*regexp.Regexp{regexp.MustCompile(`\.txt +209\.7 MB → +41\.9 MB +best `), regexp.MustCompile(`\.mkv +104\.9 MB → +104\.9 MB +as is `)} {
-		if !want.MatchString(all) {
+	for _, want := range []string{".txt · 5.00× · 209.7 MB → 41.9 MB · best · 3 files", ".mkv · 1.00× · 104.9 MB → 104.9 MB · as is · 1 files"} {
+		if !strings.Contains(all, want) {
 			t.Errorf("screen lacks %s:\n%s", want, all)
 		}
 	}
@@ -486,7 +523,7 @@ func TestUploadsLine(t *testing.T) {
 
 // The uploads' rate and fullness are averages over the last half minute.
 func TestUploadRate(t *testing.T) {
-	d := &display{}
+	d := &progressSampler{}
 	now := time.Now()
 	if r, b := d.uploadRate(screen{now: now}); r != 0 || b != 0 {
 		t.Errorf("before the walk: %v, %v", r, b)
@@ -525,7 +562,7 @@ func TestUploadRate(t *testing.T) {
 }
 
 func TestDisplayRate(t *testing.T) {
-	d := &display{}
+	d := &progressSampler{}
 	now := time.Now()
 	s := screen{now: now}
 	if r := d.rate(s); r != 0 {

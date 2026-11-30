@@ -1,5 +1,7 @@
 # Simple Backuper
 
+**Quick starts:** [Русский](QUICKSTART.ru.md) · [Español](QUICKSTART.es.md)
+
 A small backup tool for Linux hosts. It encrypts your files, deduplicates them and keeps them in an S3-compatible bucket or in a directory, with as many versions of every file as the space allows, most valuable first. One static binary, one config file, a handful of commands.
 
 This is the third generation of the tool, a rewrite in Go. The Perl version that lived in this repository before (`App::SimpleBackuper` on CPAN) used a different storage format and is not compatible with this one; see [Coming from the Perl version](#coming-from-the-perl-version).
@@ -37,6 +39,28 @@ make install
 ```
 
 `make install` puts the binary into the first writable directory of your `PATH`, such as `~/.local/bin`, and says where. `sudo make install` lands in `/usr/local/bin`; `make install BINDIR=<dir>` chooses the directory. The result is one static binary, `simple-backuper`, with no runtime dependencies. `simple-backuper version` tells which build it is.
+
+### Optional desktop GUI (Linux)
+
+The desktop application is a separate binary. To build it, install a C++17 compiler, `pkg-config` and the Qt 6 Widgets development files (on Debian/Ubuntu: `g++ pkg-config qt6-base-dev`). From the clone:
+
+```sh
+make gui
+./simple-backuper-gui                         # uses ~/.simple-backuper/config
+./simple-backuper-gui --config /path/to/config
+```
+
+Use the task sidebar (a dropdown in narrow windows) to open **Rules**, **Archive files**, **Restore**, **Verification**, or **Statistics**. Task navigation is hidden while an operation is running. **Overview** reads the local configuration without contacting storage. It separates preparing a new backup from opening the previous backup report in the current session. On first launch, choose whether to connect to an existing archive or create new storage.
+
+In **Archive files**, choose a backup or the latest version of each file, then navigate the folder tree. **Restore selected version** fills in the archive path and backup; it does not run the restore. Enter the final destination path to preview the changes. Writing to disk requires a separate confirmation, and passwords are always requested in masked dialogs.
+
+Long-running operations show the current phase, progress and recent events. Backup shows space usage, counters, the current file map and compression on the same screen as progress and the event log. **Pause** requests a pause at safe points; **Stop** requests cancellation. Closing the window waits for the command to finish cleanup. Use the task navigation to switch screens after the operation; **View last result** opens the report without running the task again. Use **Diagnostic text** to inspect or copy the command messages.
+
+**Statistics** has two tabs: **Storage history** is a heat map with a linear age axis in days and priorities on the vertical axis. Each day gets its own column when it fits; otherwise only days that share a pixel are grouped. Color encodes the retained file-path count on a shared scale; hover over a cell for the exact count. Each path is counted once, using the age of its oldest retained regular-file version. **Compression** shows the extension summary and detailed measurements for the newest retained versions. Both reports are prepared after each completed backup and saved in an encrypted local cache next to the configuration. They open without contacting storage, even after restarting the app. If there is no cache, opening **Statistics** prepares the reports from the latest completed backup. Compression requires the host keys; history alone is also available without them via `stats --storage`.
+
+See [Qt screenshots](docs/screenshots/README.md) and the [v3 roadmap](docs/ROADMAP.ru.md).
+
+`make test-gui` runs the GUI tests using Qt’s offscreen platform. The normal `make build`, `make test` and `make install` targets do not build the GUI or need Qt; the CLI still builds with `CGO_ENABLED=0`.
 
 ## Configuring
 
@@ -84,6 +108,8 @@ The config is JSON with comments and trailing commas, by default at `~/.simple-b
 
 `init` and `connect` add three more fields, `enc_pub`, `sign_seed` and `hk`, and make the file readable by its owner only. Keep the rest of the file as you like: they edit it in place without touching your comments.
 
+To change backup priorities interactively, run `simple-backuper configure` or open **configure** in the desktop GUI. Unlike **files**, which browses an archive, this editor browses the local filesystem. Each row shows the effective priority, including rules inherited from a parent or matched by a glob. Saving a priority applies to the selected path (and its descendants unless a more specific rule wins); **0** excludes it. Changes go straight into the selected config, preserving comments. In the desktop editor, click a path on the left to select its governing rule on the right. Double-click to add a literal rule, or choose **New rule** and type a glob. Select a rule to highlight its effective matches in the expanded tree; the status bar counts matching regular files and bytes on disk, including unopened folders. No storage connection or password is needed.
+
 ## Commands
 
 ```
@@ -91,6 +117,8 @@ simple-backuper init                                                 create a st
 simple-backuper connect                                              join this host to an existing storage
 simple-backuper backup [--name <name>] [--verbose] [--tui]           make a backup
 simple-backuper restore --path <path> --to <path> [--backup <name|N>] [--write] [--verbose]
+simple-backuper configure                                            edit local file priorities
+simple-backuper files [--backup <name|N>]                            interactive archive browser
 simple-backuper ls [<path>] [--backup <name|N>]                      what the backups hold
 simple-backuper stats                                                how the files compress, by extension
 simple-backuper stats --storage [--tui]                              how far file history goes back, by priority
@@ -117,7 +145,11 @@ A backup without `--name` is named by its start time. The command prints a summa
 
 ## Progress and interruptions
 
-On a terminal, `backup` keeps a status line on stderr: a bar of the share done with the bytes, speed, time left and the current file written over it. The time left is priced from the whole run, per file and per byte of the files read so far, so a directory of small files does not make it jump. `--tui` shows a full screen instead, its bars as wide as the screen with their figures written over them: the progress and the time left, new data against data already in the storage, the compression achieved overall and by file extension, with whether the extension was compressed or stored as is, the space used, how full the uploads have been lately and how fast they go, which tells whether the network or the reading holds the backup back, a map of the file being read showing which of its bytes were found in the storage and where the new ones are on their way (compressing, waiting to upload, uploading, uploaded), and the latest events. A file is reported as stored once all its parts have been uploaded and its version is in the database. `q` on that screen stops the backup. Without a terminal, as under cron, there is neither.
+On a terminal, `backup` keeps a status line on stderr: a bar of the share done with the bytes, speed, time left and the current file written over it. The time left is priced from the whole run, per file and per byte of the files read so far, so a directory of small files does not make it jump. `--tui` shows a full screen instead, its bars as wide as the screen with their figures written over them: the progress and the time left, new data against data already in the storage, the compression achieved overall and by file extension, with whether the extension was compressed or stored as is, the space used, how full the uploads have been lately and how fast they go, which tells whether the network or the reading holds the backup back, a map of the file being read showing which of its bytes were found in the storage and where the new ones are on their way (compressing, waiting to upload, uploading, uploaded), and the latest events. Press `f` to cycle the recent-event status filter. A file is reported as stored once all its parts have been uploaded and its version is in the database. `q` on that screen stops the backup. Without a terminal, as under cron, there is neither.
+
+Replication is a server-side CLI operation; it has no GUI or full-screen mode.
+
+During backup, restore, or check, press `p` in the TUI or click **Pause** in the GUI. Press `p` again or click **Resume** to continue the same run. Pause is cooperative: workers wait between files, frames, or other units of work. An upload, database operation, or other work already underway can finish; the progress display remains live. Pause does not save a checkpoint or release locks. For a long break, use **Stop** or `q` instead: stopping still works while paused and uses the normal backup interruption and recovery path.
 
 The time left counts the files expected to be read: those whose status changed since the previous backup started. A first backup expects to read everything.
 

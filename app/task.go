@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 )
 
 // The progress of the commands other than backup (spec, section 10.1): a
@@ -23,6 +25,7 @@ type taskView struct {
 	// The stage: its work done of the totals. A total of 0 is not
 	// known; without bytes the items alone measure the work.
 	stage             string // what is done: "copying"
+	stageID           uint64 // a sampler may miss the reset to zero between stages
 	unit              string // what the items are: "paths", "objects"
 	items, itemsTotal int64
 	bytes, bytesTotal int64
@@ -72,7 +75,7 @@ func (p *progress) taskDo(f func(t *taskView)) {
 func (p *progress) taskStage(stage, unit string, items, bytes int64) {
 	p.taskDo(func(t *taskView) {
 		*t = taskView{title: t.title, from: t.from, to: t.to, started: t.started, figures: t.figures,
-			stage: stage, unit: unit, itemsTotal: items, bytesTotal: bytes, lap: time.Now()}
+			stage: stage, stageID: t.stageID + 1, unit: unit, itemsTotal: items, bytesTotal: bytes, lap: time.Now()}
 	})
 	p.setPhase("")
 }
@@ -118,10 +121,12 @@ func (t *taskView) figure(name string, n int64, alarm bool) {
 	t.figures = append(t.figures, figure{name, n, alarm})
 }
 
+func (t *taskView) usesBytes() bool { return t.bytesTotal > 0 || t.bytes > 0 }
+
 // work is what measures the stage: its bytes when it has any, else its
 // items.
 func (t *taskView) work() (done, total int64) {
-	if t.bytesTotal > 0 || t.bytes > 0 {
+	if t.usesBytes() {
 		return t.bytes, max(t.bytesTotal, t.bytes)
 	}
 	return t.items, max(t.itemsTotal, t.items)
@@ -151,43 +156,38 @@ func (t *taskView) eta() (time.Duration, bool) {
 
 // rateText is the rate of the stage: bytes when it counts them, else items.
 func (t *taskView) rateText(rate float64) string {
-	if t.bytesTotal > 0 || t.bytes > 0 {
+	if t.usesBytes() {
 		return fmtSize(int64(rate)) + "/s"
 	}
-	return fmt.Sprintf("%.0f %s/s", rate, t.unit)
+	return fmt.Sprintf("%.0f %s/s", rate, i18n.T(t.unit))
 }
 
 // counted is what the stage has done of what: "1.2 GB of 3.0 GB · 120 of
 // 500 paths".
 func (t *taskView) counted() []string {
 	var text []string
-	if t.bytesTotal > 0 || t.bytes > 0 {
-		text = append(text, fmt.Sprintf("%s of %s", fmtSize(t.bytes), fmtSize(max(t.bytesTotal, t.bytes))))
+	if t.usesBytes() {
+		text = append(text, fmt.Sprintf(i18n.T("%s of %s"), fmtSize(t.bytes), fmtSize(max(t.bytesTotal, t.bytes))))
 	}
 	if t.itemsTotal > 0 {
-		text = append(text, fmt.Sprintf("%d of %d %s", t.items, max(t.itemsTotal, t.items), t.unit))
+		text = append(text, fmt.Sprintf(i18n.T("%d of %d %s"), t.items, max(t.itemsTotal, t.items), i18n.T(t.unit)))
 	} else if t.unit != "" {
-		text = append(text, fmt.Sprintf("%d %s", t.items, t.unit))
+		text = append(text, fmt.Sprintf("%d %s", t.items, i18n.T(t.unit)))
 	}
 	return text
 }
 
-// taskText is the text over the progress bar: the phase, or the counts
-// of the stage with the rate and the ETA.
+// taskText describes the counted stage, with its rate and ETA.
 func taskText(s screen, t *taskView) []string {
 	text := []string{fmt.Sprintf("%.1f%%", t.fraction()*100)}
-	if s.phase != "" || t.unit == "" {
-		phase := s.phase
-		if phase == "" {
-			phase = "starting"
-		}
-		return append(text, phase+"…")
+	if t.unit == "" {
+		return append(text, i18n.T("starting…"))
 	}
 	if t.stage != "" {
-		text = append(text, t.stage)
+		text = append(text, i18n.T(t.stage))
 	}
 	if eta, ok := t.eta(); ok {
-		text = append(text, "ETA "+fmtDur(eta))
+		text = append(text, i18n.T("ETA ")+fmtDur(eta))
 	}
 	if s.rate > 0 {
 		text = append(text, t.rateText(s.rate))
@@ -197,9 +197,16 @@ func taskText(s screen, t *taskView) []string {
 
 // renderTaskStatus is the status line of a task.
 func renderTaskStatus(s screen, w int) tline {
+	return taskBar(s, w, true)
+}
+
+func taskBar(s screen, w int, includePath bool) tline {
+	if l, ok := phaseBar(s, w); ok {
+		return l
+	}
 	t := s.task
 	line := strings.Join(taskText(s, t), " · ")
-	if room := w - 2 - utf8.RuneCountInString(line) - 3; room > 10 && t.current != "" && s.phase == "" {
+	if room := w - 2 - utf8.RuneCountInString(line) - 3; room > 10 && t.current != "" && includePath {
 		line += " · " + shorten(t.current, room)
 	}
 	return progressBar(w, t.fraction(), green).draw(line)
@@ -217,18 +224,18 @@ func renderTaskTUI(s screen, w, h int) []tline {
 	add(spread(title, tline{{plain, clock}}, w))
 	add(tline{{dim, strings.Repeat("─", w)}})
 	bw := max(10, w-labelW)
-	for _, row := range []struct{ name, path string }{{"From", t.from}, {"To", t.to}} {
+	for _, row := range []struct{ name, path string }{{i18n.T("From"), t.from}, {i18n.T("To"), t.to}} {
 		if row.path != "" {
 			add(tline{label(row.name), {plain, shorten(row.path, bw)}})
 		}
 	}
 	add(nil)
 
-	add(append(tline{label("Progress")}, progressBar(bw, t.fraction(), green).draw(strings.Join(taskText(s, t), " · "))...))
+	add(append(tline{label(i18n.T("Progress"))}, taskBar(s, bw, false)...))
 	add(nil)
-	l := tline{label("Done")}
+	l := tline{label(i18n.T("Done"))}
 	if len(t.figures) == 0 {
-		l.add(dim, "nothing yet")
+		l.add(dim, "%s", i18n.T("nothing yet"))
 	}
 	for i, f := range t.figures {
 		if i > 0 {
@@ -238,22 +245,23 @@ func renderTaskTUI(s screen, w, h int) []tline {
 		if f.alarm && f.n > 0 {
 			st = red
 		}
-		l.add(st, "%d %s", f.n, f.name)
+		l.add(st, "%d %s", f.n, i18n.T(f.name))
 	}
 	add(l)
-	l = tline{label("Now")}
+	l = tline{label(i18n.T("Now"))}
 	if t.current != "" && s.phase == "" {
 		l.add(plain, "%s", shorten(t.current, bw))
 	}
 	add(l)
 
-	footer := tline{{dim, "q: stop"}}
+	footer := tline{{dim, i18n.T("q: stop")}}
+	footer = s.pauseFooter(footer)
 	if s.stopping {
-		footer = tline{{yellow, "Stopping… q again to quit at once"}}
+		footer = tline{{yellow, i18n.T("Stopping… q again to quit at once")}}
 	}
 	if room := h - len(lines) - 1; room >= 3 {
 		add(nil)
-		add(tline{{bold, "Recent"}})
+		add(tline{{bold, s.recentTitle()}})
 		for _, e := range s.events[max(0, len(s.events)-(room-2)):] {
 			l = tline{{dim, "  " + e.at.Format("15:04:05") + "  "}}
 			st := plain

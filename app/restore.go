@@ -15,6 +15,7 @@ import (
 
 	"github.com/dmitry-novozhilov/simple-backuper/cdc"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 	"github.com/dmitry-novozhilov/simple-backuper/part"
 	"github.com/dmitry-novozhilov/simple-backuper/storage"
 )
@@ -38,10 +39,10 @@ type RestoreOptions struct {
 // from the storage is reported as incomplete and skipped.
 func Restore(ctx context.Context, env *Env, opts RestoreOptions) error {
 	if !filepath.IsAbs(opts.Path) {
-		return fmt.Errorf("path %q is not absolute", opts.Path)
+		return fmt.Errorf(i18n.T("path %q is not absolute"), opts.Path)
 	}
 	if opts.To == "" {
-		return errors.New("no destination")
+		return errors.New(i18n.T("no destination"))
 	}
 	if err := canShow(env, opts.TUI); err != nil {
 		return err
@@ -64,6 +65,7 @@ func Restore(ctx context.Context, env *Env, opts RestoreOptions) error {
 	if prog == nil {
 		prog = newProgress()
 	}
+	ctx = prog.enablePause(ctx, opts.TUI)
 	disp, err := s.show(opts.TUI, prog, cancel, title, opts.Path, opts.To)
 	if err != nil {
 		return err
@@ -81,7 +83,7 @@ func Restore(ctx context.Context, env *Env, opts RestoreOptions) error {
 		return err
 	}
 	if st.empty() {
-		return fmt.Errorf("storage %s holds no backups", s.cfg.Storage)
+		return fmt.Errorf(i18n.T("storage %s holds no backups"), s.cfg.Storage)
 	}
 	d, err := s.loadDB(ctx, st)
 	if err != nil {
@@ -133,12 +135,12 @@ func Restore(ctx context.Context, env *Env, opts RestoreOptions) error {
 		return r.stopped(ctx, err)
 	}
 	if r.stats.files+r.stats.dirs+r.stats.links == 0 {
-		return fmt.Errorf("nothing under %s is in backup %d", opts.Path, r.n)
+		return fmt.Errorf(i18n.T("nothing under %s is in backup %d"), opts.Path, r.n)
 	}
 	disp.stop()
 	r.report(backup)
 	if r.stats.incomplete > 0 || r.stats.failed > 0 {
-		return fmt.Errorf("%d files incomplete, %d failed, listed above", r.stats.incomplete, r.stats.failed)
+		return fmt.Errorf(i18n.T("%d files incomplete, %d failed, listed above"), r.stats.incomplete, r.stats.failed)
 	}
 	return nil
 }
@@ -150,9 +152,9 @@ func (r *restorer) stopped(ctx context.Context, err error) error {
 	}
 	t := r.prog.read(time.Now()).task
 	if t.unit == "" {
-		return errors.New("interrupted while planning, before anything was written")
+		return errors.New(i18n.T("interrupted while planning, before anything was written"))
 	}
-	return fmt.Errorf("interrupted with %d of %d paths done; what is written stays", t.items, t.itemsTotal)
+	return fmt.Errorf(i18n.T("interrupted with %d of %d paths done; what is written stays"), t.items, t.itemsTotal)
 }
 
 type restorer struct {
@@ -184,7 +186,7 @@ type restorer struct {
 // of it, but its children may be there. The directories such rows stand
 // for are made when something is written under them.
 func (r *restorer) node(ctx context.Context, fileID int64, bpath, fspath string) error {
-	if err := ctx.Err(); err != nil {
+	if err := pausePoint(ctx); err != nil {
 		return err
 	}
 	v, ok, err := db.Version{}, false, error(nil)
@@ -385,7 +387,7 @@ func (r *restorer) file(ctx context.Context, v *db.Version, bpath, fspath string
 		r.env.errorf("%s: %v\n", bpath, err)
 		return nil
 	}
-	if err := ctx.Err(); err != nil {
+	if err := pausePoint(ctx); err != nil {
 		return err
 	}
 	if err := os.Rename(tmp.Name(), fspath); err != nil {
@@ -404,7 +406,7 @@ func (m missingPart) Error() string { return fmt.Sprintf("part %x is missing fro
 // against its tag and its keyed hash.
 func (r *restorer) copyParts(ctx context.Context, w io.Writer, parts []db.Part) error {
 	for i := range parts {
-		if err := ctx.Err(); err != nil {
+		if err := pausePoint(ctx); err != nil {
 			return err
 		}
 		p := &parts[i]
@@ -447,7 +449,7 @@ func (r *restorer) copyPart(ctx context.Context, w io.Writer, obj io.Reader, key
 	}
 	defer pr.Close()
 	for i := 0; ; i++ {
-		if err := ctx.Err(); err != nil {
+		if err := pausePoint(ctx); err != nil {
 			return err
 		}
 		plain, f, err := pr.ReadFrame()
@@ -589,11 +591,13 @@ func kind(info os.FileInfo) string {
 // On the full screen the path is that under the one restored, which the
 // screen names.
 func (r *restorer) tell(bpath, fspath, format string, args ...any) {
-	if !r.tui {
-		r.env.printf("%s -> %s: %s\n", bpath, fspath, fmt.Sprintf(format, args...))
-		return
+	msg := fmt.Sprintf(i18n.T(format), args...)
+	if r.tui || r.env.Progress != nil {
+		r.prog.event(evInfo, r.rel(bpath), msg)
 	}
-	r.prog.event(evInfo, r.rel(bpath), fmt.Sprintf(format, args...))
+	if !r.tui {
+		r.env.printf("%s -> %s: %s\n", bpath, fspath, msg)
+	}
 }
 
 // rel is a path of the backup under the one restored, or itself when it
@@ -619,7 +623,7 @@ func (r *restorer) report(b db.Backup) {
 		verb = "Would restore"
 	}
 	r.env.printf("%s %s of backup %d %q to %s: %d files, %d directories, %d symlinks; %s to write, %d files unchanged, %d incomplete, %d failed\n",
-		verb, r.opts.Path, b.N, b.Name, r.opts.To, s.files, s.dirs, s.links, fmtSize(s.written), s.unchanged, s.incomplete, s.failed)
+		i18n.T(verb), r.opts.Path, b.N, b.Name, r.opts.To, s.files, s.dirs, s.links, fmtSize(s.written), s.unchanged, s.incomplete, s.failed)
 	if r.opts.Write && !r.root {
 		r.env.printf("Owners are not set: not running as root\n")
 	}

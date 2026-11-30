@@ -146,7 +146,7 @@ func (r *restorer) plan(ctx context.Context, fileID int64, fspath string, f *fet
 	}
 	var walk func(fileID int64, fspath string) error
 	walk = func(fileID int64, fspath string) error {
-		if err := ctx.Err(); err != nil {
+		if err := pausePoint(ctx); err != nil {
 			return err
 		}
 		v, ok := db.Version{}, false
@@ -206,6 +206,9 @@ func (f *fetcher) ahead() {
 	defer f.wg.Done()
 	sem := make(chan struct{}, fetchWorkers)
 	for _, u := range f.order {
+		if pausePoint(f.ctx) != nil {
+			break
+		}
 		f.mu.Lock()
 		for f.held > 0 && f.held+u.size > fetchBytes && !f.closed {
 			f.cond.Wait()

@@ -1,0 +1,170 @@
+{
+  "Usage: simple-backuper <command> [options]\n\nCommands:\n    init       create a storage: asks for a password, writes meta and adds the keys to the config\n    connect    join an existing storage by its password and add the keys to the config\n    backup     back up the files of the config; options: --name <name>, --verbose\n               saves its progress as it goes and continues an interrupted backup\n    restore    put a path of a backup back on disk, by the password; nothing is written without --write\n               --path <path in the backup> --to <where it goes, as with cp> [--backup <name|N>] [--write] [--verbose]\n    ls         show the backups, or the versions and entries of a path: ls [<path>] [--backup <name|N>]\n    configure  edit local file priorities in the terminal\n    files      open the terminal file browser [--backup <name|N>]\n    stats      show by extension how the newest versions of the files compress\n               --storage instead charts the age of the oldest retained file versions by priority; no keys needed\n    check      compare the storage with its database; no keys needed\n               --deep reads every part and checks it against the database\n               --decrypt, by the password, also decrypts every part, as restore would\n               --sample <percent> reads that share of the parts, the next ones each time\n               --disk also compares configured files on disk with the newest finished backup (needs keys)\n               --backup <name|N> selects a finished backup for --disk\n    replicate  copy the most valuable groups of parts that fit into another storage: [--to <storage>] [--limit <size>],\n               by default replica.storage and replica.space_limit of the config; no keys needed\n    rekey      change the password: reseal the keys and sign anew; other hosts then connect again\n    version    print the version\n\nLong-running commands show a status line when stderr is a terminal. Use --tui for full-screen progress on backup, restore, stats, check or rekey.\nReplication is a CLI-only server operation.\n\nOptions:\n    --config <path>    configuration file, default ~/.simple-backuper/config;\n                       its directory also holds the local copy of the database and the lock\n\nThe configuration file is JSON with comments and trailing commas:\n{\n    \"storage\":     \"s3://bucket/prefix\",   // or a directory: \"/mnt/backups\", \"~/backups\"\n    \"s3\":          { \"endpoint\": \"s3.example.com\", \"access_key\": \"...\", \"secret_key\": \"...\" },\n                   // credentials default to AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY,\n                   // endpoint to AWS_ENDPOINT_URL, then s3.amazonaws.com\n    \"space_limit\": \"100G\",                 // K, M, G, T; no field or empty: no limit\n    \"files\": {                             // paths or globs with priorities; 0 excludes, stored versions go a week later\n        \"~\":         5,\n        \"~/.gnupg\":  50,\n        \"~/.cache\":  0,\n    },\n}\ninit and connect add enc_pub, sign_seed and hk to it.\n": {
+    "ru": "Использование: simple-backuper <команда> [параметры]\n\nКоманды:\n    init       создать хранилище: запросить пароль, записать метаданные и добавить ключи в конфигурацию\n    connect    подключиться к существующему хранилищу по паролю и добавить ключи в конфигурацию\n    backup     создать копию файлов из конфигурации; параметры: --name <имя>, --verbose\n               ход операции сохраняется, прерванное копирование можно продолжить\n    restore    восстановить путь из копии на диск по паролю; без --write данные не записываются\n               --path <путь в копии> --to <путь назначения, как в cp> [--backup <имя|N>] [--write] [--verbose]\n    ls         показать копии или версии и содержимое по пути: ls [<путь>] [--backup <имя|N>]\n    configure  изменить приоритеты локальных файлов в терминале\n    files      открыть файловый браузер в терминале [--backup <имя|N>]\n    stats      показать степень сжатия последних версий файлов по расширениям\n               --storage вместо этого покажет возраст самых старых сохранённых версий по приоритетам; ключи не нужны\n    check      сравнить хранилище с его базой данных; ключи не нужны\n               --deep читает все части и сверяет их с базой\n               --decrypt также расшифровывает каждую часть с помощью пароля, как при восстановлении\n               --sample <процент> читает указанную долю частей, каждый раз переходя к следующим\n               --disk также сравнивает файлы из конфигурации на диске с последней завершённой копией (нужны ключи)\n               --backup <имя|N> выбирает завершённую копию для --disk\n    replicate  скопировать наиболее ценные группы частей, которые поместятся в другое хранилище: [--to <хранилище>] [--limit <размер>]\n               по умолчанию используются replica.storage и replica.space_limit из конфигурации; ключи не нужны\n    rekey      сменить пароль: заново защитить ключи и обновить подпись; затем на других узлах нужно повторить connect\n    version    вывести версию\n\nДлительные операции показывают строку состояния, если stderr подключён к терминалу. Для backup, restore, stats, check и rekey доступен полноэкранный режим --tui.\nРепликация — серверная операция, доступная только из командной строки.\n\nПараметры:\n    --config <путь>    файл конфигурации, по умолчанию ~/.simple-backuper/config;\n                       в его каталоге также находятся локальная копия базы данных и файл блокировки\n\nФормат конфигурации — JSON с поддержкой комментариев и завершающих запятых:\n{\n    \"storage\":     \"s3://bucket/prefix\",   // или каталог: \"/mnt/backups\", \"~/backups\"\n    \"s3\":          { \"endpoint\": \"s3.example.com\", \"access_key\": \"...\", \"secret_key\": \"...\" },\n                   // по умолчанию ключи берутся из AWS_ACCESS_KEY_ID и AWS_SECRET_ACCESS_KEY,\n                   // адрес сервера — из AWS_ENDPOINT_URL, иначе s3.amazonaws.com\n    \"space_limit\": \"100G\",                 // K, M, G, T; пустое или отсутствующее поле — без ограничения\n    \"files\": {                             // пути или шаблоны с приоритетами; 0 исключает путь, сохранённые версии удаляются через неделю\n        \"~\":         5,\n        \"~/.gnupg\":  50,\n        \"~/.cache\":  0,\n    },\n}\nКоманды init и connect добавляют в конфигурацию enc_pub, sign_seed и hk.\n",
+    "es": "Uso: simple-backuper <comando> [opciones]\n\nComandos:\n    init       crear un almacenamiento: pedir una contraseña, escribir los metadatos y añadir las claves a la configuración\n    connect    conectarse a un almacenamiento existente con su contraseña y añadir las claves a la configuración\n    backup     copiar los archivos de la configuración; opciones: --name <nombre>, --verbose\n               guarda el progreso y reanuda las copias interrumpidas\n    restore    restaurar una ruta de una copia al disco con la contraseña; no escribe nada sin --write\n               --path <ruta en la copia> --to <destino, como en cp> [--backup <nombre|N>] [--write] [--verbose]\n    ls         mostrar las copias o las versiones y entradas de una ruta: ls [<ruta>] [--backup <nombre|N>]\n    configure  editar las prioridades de archivos locales en la terminal\n    files      abrir el explorador de archivos en la terminal [--backup <nombre|N>]\n    stats      mostrar por extensión la compresión de las versiones más recientes de los archivos\n               --storage muestra en su lugar la antigüedad de las versiones más antiguas conservadas por prioridad; no necesita claves\n    check      comparar el almacenamiento con su base de datos; no necesita claves\n               --deep lee todas las partes y las verifica con la base de datos\n               --decrypt también descifra cada parte con la contraseña, como en restore\n               --sample <porcentaje> lee esa proporción de partes, avanzando a las siguientes cada vez\n               --disk compara además los archivos configurados del disco con la última copia completada (necesita claves)\n               --backup <nombre|N> selecciona una copia completada para --disk\n    replicate  copiar los grupos de partes más valiosos que quepan en otro almacenamiento: [--to <almacenamiento>] [--limit <tamaño>]\n               por defecto se usan replica.storage y replica.space_limit de la configuración; no necesita claves\n    rekey      cambiar la contraseña: volver a proteger las claves y renovar la firma; los demás equipos deben ejecutar connect de nuevo\n    version    mostrar la versión\n\nLas operaciones largas muestran una línea de estado si stderr es una terminal. Use --tui para ver el progreso a pantalla completa con backup, restore, stats, check o rekey.\nLa replicación es una operación de servidor disponible solo desde la línea de comandos.\n\nOpciones:\n    --config <ruta>    archivo de configuración, por defecto ~/.simple-backuper/config;\n                       su directorio también contiene la copia local de la base de datos y el archivo de bloqueo\n\nEl archivo de configuración usa JSON con comentarios y comas finales:\n{\n    \"storage\":     \"s3://bucket/prefix\",   // o un directorio: \"/mnt/backups\", \"~/backups\"\n    \"s3\":          { \"endpoint\": \"s3.example.com\", \"access_key\": \"...\", \"secret_key\": \"...\" },\n                   // se usan por defecto las credenciales de AWS_ACCESS_KEY_ID y AWS_SECRET_ACCESS_KEY,\n                   // y el servidor de AWS_ENDPOINT_URL o, en su defecto, s3.amazonaws.com\n    \"space_limit\": \"100G\",                 // K, M, G, T; sin límite si el campo está vacío o no existe\n    \"files\": {                             // rutas o patrones con prioridades; 0 excluye la ruta y las versiones guardadas se eliminan una semana después\n        \"~\":         5,\n        \"~/.gnupg\":  50,\n        \"~/.cache\":  0,\n    },\n}\nLos comandos init y connect añaden enc_pub, sign_seed y hk a la configuración.\n"
+  },
+  "name of the backup, its start time by default": {
+    "ru": "имя резервной копии (по умолчанию — время начала)",
+    "es": "nombre de la copia (por defecto, la hora de inicio)"
+  },
+  "print every file": {
+    "ru": "выводить каждый файл",
+    "es": "mostrar cada archivo"
+  },
+  "show the progress on a full screen": {
+    "ru": "показывать ход операции на полном экране",
+    "es": "mostrar el progreso a pantalla completa"
+  },
+  "name or number of the backup, the newest by default": {
+    "ru": "имя или номер резервной копии (по умолчанию — последняя)",
+    "es": "nombre o número de la copia (por defecto, la más reciente)"
+  },
+  "the path in the backup to restore": {
+    "ru": "путь для восстановления из копии",
+    "es": "ruta que se restaurará desde la copia"
+  },
+  "what the path becomes on disk": {
+    "ru": "путь назначения на диске",
+    "es": "ruta de destino en el disco"
+  },
+  "write; without it only report": {
+    "ru": "записать на диск; без этого флага выводится только отчёт",
+    "es": "escribir en el disco; sin esta opción solo se muestra un informe"
+  },
+  "report the nodes that need nothing too": {
+    "ru": "выводить также записи, которые не требуют изменений",
+    "es": "mostrar también las entradas que no necesitan cambios"
+  },
+  "name or number of the backup to show, all by default": {
+    "ru": "имя или номер копии для просмотра (по умолчанию — все)",
+    "es": "nombre o número de la copia que se mostrará (por defecto, todas)"
+  },
+  "initial backup name or number, all by default": {
+    "ru": "имя или номер копии при открытии (по умолчанию — все)",
+    "es": "nombre o número de la copia inicial (por defecto, todas)"
+  },
+  "files requires an interactive terminal; use ls for a text listing": {
+    "ru": "для files нужен интерактивный терминал; используйте ls для текстового списка",
+    "es": "files necesita una terminal interactiva; use ls para ver la lista en texto"
+  },
+  "show oldest retained file versions by age and priority instead of compression": {
+    "ru": "вместо сжатия показать возраст и приоритет самых старых сохранённых версий файлов",
+    "es": "mostrar la antigüedad y prioridad de las versiones más antiguas conservadas en vez de la compresión"
+  },
+  "show progress and, with --storage, browse the report on a full screen": {
+    "ru": "показывать ход операции и, с --storage, отчёт на полном экране",
+    "es": "mostrar el progreso y, con --storage, explorar el informe a pantalla completa"
+  },
+  "read every part and check its frames": {
+    "ru": "прочитать каждую часть и проверить её кадры",
+    "es": "leer cada parte y verificar sus tramas"
+  },
+  "as --deep, and decrypt every part, by the password": {
+    "ru": "как --deep, но также расшифровать каждую часть с помощью пароля",
+    "es": "como --deep, pero descifrar además cada parte con la contraseña"
+  },
+  "also compare the configured paths on disk with a finished backup": {
+    "ru": "также сравнить пути из конфигурации на диске с завершённой копией",
+    "es": "comparar también las rutas configuradas del disco con una copia completada"
+  },
+  "name or number of the backup for --disk, newest finished by default": {
+    "ru": "имя или номер копии для --disk (по умолчанию — последняя завершённая)",
+    "es": "nombre o número de la copia para --disk (por defecto, la última completada)"
+  },
+  "percent of the parts for --deep or --decrypt to read": {
+    "ru": "процент частей для чтения с --deep или --decrypt",
+    "es": "porcentaje de partes que se leerán con --deep o --decrypt"
+  },
+  "want a percent, more than 0 and at most 100": {
+    "ru": "укажите процент больше 0 и не больше 100",
+    "es": "indique un porcentaje mayor que 0 y menor o igual que 100"
+  },
+  "the destination storage, replica.storage of the config by default": {
+    "ru": "хранилище назначения (по умолчанию — replica.storage из конфигурации)",
+    "es": "almacenamiento de destino (por defecto, replica.storage en la configuración)"
+  },
+  "size limit of the destination, replica.space_limit by default": {
+    "ru": "ограничение размера хранилища назначения (по умолчанию — replica.space_limit)",
+    "es": "límite de tamaño del destino (por defecto, replica.space_limit)"
+  },
+  "Password: ": {
+    "ru": "Пароль: ",
+    "es": "Contraseña: "
+  },
+  "Password for the new storage: ": {
+    "ru": "Пароль для нового хранилища: ",
+    "es": "Contraseña para el nuevo almacenamiento: "
+  },
+  "The same password again: ": {
+    "ru": "Повторите пароль: ",
+    "es": "Repita la contraseña: "
+  },
+  "Current password: ": {
+    "ru": "Текущий пароль: ",
+    "es": "Contraseña actual: "
+  },
+  "New password: ": {
+    "ru": "Новый пароль: ",
+    "es": "Contraseña nueva: "
+  },
+  "The new password again: ": {
+    "ru": "Повторите новый пароль: ",
+    "es": "Repita la contraseña nueva: "
+  },
+  "simple-backuper: unknown command %q\n%s": {
+    "ru": "simple-backuper: неизвестная команда %q\n%s",
+    "es": "simple-backuper: comando desconocido %q\n%s"
+  },
+  "simple-backuper %s: unexpected argument %q\n": {
+    "ru": "simple-backuper %s: неожиданный аргумент %q\n",
+    "es": "simple-backuper %s: argumento inesperado %q\n"
+  },
+  "Usage of %s:\n": {
+    "ru": "Параметры команды %s:\n",
+    "es": "Opciones de %s:\n"
+  },
+  " (default %q)": {
+    "ru": " (по умолчанию %q)",
+    "es": " (por defecto %q)"
+  },
+  "string": {
+    "ru": "строка",
+    "es": "cadena"
+  },
+  "value": {
+    "ru": "значение",
+    "es": "valor"
+  },
+  "bad flag syntax: ": {
+    "ru": "неверный синтаксис флага: ",
+    "es": "sintaxis de opción no válida: "
+  },
+  "flag provided but not defined: ": {
+    "ru": "неизвестный флаг: ",
+    "es": "opción desconocida: "
+  },
+  "flag needs an argument: ": {
+    "ru": "флаг требует аргумента: ",
+    "es": "la opción necesita un argumento: "
+  },
+  "invalid boolean value %s for -%s: %s": {
+    "ru": "неверное логическое значение %s для -%s: %s",
+    "es": "valor booleano no válido %s para -%s: %s"
+  },
+  "invalid value %s for flag -%s: %s": {
+    "ru": "неверное значение %s для флага -%s: %s",
+    "es": "valor no válido %s para la opción -%s: %s"
+  },
+  "parse error": {
+    "ru": "ошибка разбора",
+    "es": "error de sintaxis"
+  },
+  "configure requires an interactive terminal": {
+    "ru": "для configure нужен интерактивный терминал",
+    "es": "configure necesita una terminal interactiva"
+  },
+  "open the terminal editor (default)": {
+    "ru": "открыть терминальный редактор (по умолчанию)",
+    "es": "abrir el editor de terminal (por defecto)"
+  }
+}

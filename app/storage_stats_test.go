@@ -63,6 +63,68 @@ func TestStorageStatsCommand(t *testing.T) {
 	wantErr(t, err, "--tui needs a terminal")
 }
 
+func TestStorageStatsCallback(t *testing.T) {
+	bs := newBackupSite(t)
+	bs.write("private-file", []byte("first"))
+	bs.write("private.hi", nil)
+	bs.mustBackup(BackupOptions{})
+
+	// No host keys or local copy: the typed path must load and verify the
+	// storage database just like the printed report.
+	reader := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(reader, []byte("{"+bs.storageJSON()+"}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := bs.env(reader)
+	ctx := context.Background()
+	s, err := newSession(ctx, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got *db.StorageStats
+	env.StorageStats = func(value *db.StorageStats) {
+		if got != nil {
+			t.Error("storage report delivered twice")
+		}
+		got = value
+		// It is safe to work with this value after the command returns;
+		// a UI callback must not extend the database lock's lifetime.
+		lock, err := s.lockLocal()
+		if err != nil {
+			t.Errorf("lock still held during callback: %v", err)
+			return
+		}
+		lock.Close()
+	}
+	lock, err := s.lockLocal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := StatsOptions{Storage: true}
+	err = Stats(ctx, env, opts)
+	lock.Close()
+	wantErr(t, err, "another simple-backuper holds")
+	if got != nil {
+		t.Fatal("delivered a report despite the local lock")
+	}
+
+	bs.out.Reset()
+	env.Progress = new(ProgressReader)
+	if err := Stats(ctx, env, opts); err != nil {
+		t.Fatal(err)
+	}
+	want := []db.PriorityAges{{Priority: 9, Files: db.AgeCounts{1}}, {Priority: 5, Files: db.AgeCounts{1}}}
+	if got == nil || got.AsOf.IsZero() || got.All != (db.AgeCounts{2}) || !slices.Equal(got.ByPriority, want) {
+		t.Fatalf("typed storage report: %+v", got)
+	}
+	if strings.Contains(bs.out.String(), "Age of the oldest") {
+		t.Errorf("also printed a report:\n%s", bs.out.String())
+	}
+	if snap, ok := env.Progress.Snapshot(); !ok || snap.Title != "storage stats" || snap.Phase != "counting the oldest retained file versions" || snap.ETAKnown {
+		t.Errorf("storage stats progress: %+v", snap)
+	}
+}
+
 func TestStorageStatsCharts(t *testing.T) {
 	s := &db.StorageStats{
 		AsOf:       time.Unix(0, 0).UTC(),

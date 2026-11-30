@@ -1,0 +1,818 @@
+{
+  "\n[… %d earlier bytes omitted …]\n": {
+    "es": "\n[… se omitieron %d bytes anteriores …]\n",
+    "ru": "\n[… пропущено байт в начале: %d …]\n"
+  },
+  " (continued)": {
+    "es": " (continuación)",
+    "ru": " (продолжение)"
+  },
+  " (no limit)": {
+    "es": " (sin límite)",
+    "ru": " (без ограничения)"
+  },
+  " · %dd": {
+    "es": " · %d d",
+    "ru": " · %d дн."
+  },
+  " · unreadable paths: %d": {
+    "es": " · rutas ilegibles: %d",
+    "ru": " · недоступных путей: %d"
+  },
+  "%d / %d parts · %s / %s · %.0f%% busy": {
+    "es": "%d / %d partes · %s / %s · ocupación %.0f%%",
+    "ru": "частей: %d / %d · %s / %s · загрузка %.0f%%"
+  },
+  "%d files with history reaching %s or earlier.": {
+    "es": "%d archivos con historial desde %s o antes.",
+    "ru": "Всего файлов: %d с историей до %s или ранее."
+  },
+  "%d files · %d bytes": {
+    "es": "%d archivos · %d bytes",
+    "ru": "Файлов: %d · %d байт"
+  },
+  "%d paths, %s": {
+    "es": "%d rutas, %s",
+    "ru": "путей: %d, %s"
+  },
+  "%d retained files at priority %d.": {
+    "es": "%d archivos conservados con prioridad %d.",
+    "ru": "Сохранено файлов: %d, приоритет: %d."
+  },
+  "%d retained files. Choose a 2D slice for exact counts.": {
+    "es": "%d archivos conservados. Seleccione un corte 2D para ver las cifras exactas.",
+    "ru": "Сохранено файлов: %d. Выберите срез в 2D для точных значений."
+  },
+  "%d versions waiting · %d earlier parts in flight": {
+    "es": "%d versiones en espera · %d partes anteriores en tránsito",
+    "ru": "версий в очереди: %d · ранее отправленных частей в обработке: %d"
+  },
+  "%s by deleting %d versions": {
+    "es": "%s al eliminar %d versiones",
+    "ru": "%s за счёт удаления версий: %d"
+  },
+  "%s elapsed": {
+    "es": "tiempo transcurrido: %s",
+    "ru": "прошло %s"
+  },
+  "%s failed": {
+    "es": "%s: error",
+    "ru": "%s: ошибка"
+  },
+  "%s finished": {
+    "es": "%s: completado",
+    "ru": "%s: завершено"
+  },
+  "%s options": {
+    "es": "Opciones de %s",
+    "ru": "Параметры %s"
+  },
+  "%s stopped": {
+    "es": "%s: detenido",
+    "ru": "%s: остановлено"
+  },
+  "%s stored as %s": {
+    "es": "%s almacenados como %s",
+    "ru": "%s сохранено как %s"
+  },
+  "&Backup name or number:": {
+    "es": "Nombre o número de la &copia:",
+    "ru": "&Имя или номер копии:"
+  },
+  "&Destination on disk:": {
+    "es": "&Destino en disco:",
+    "ru": "&Назначение на диске:"
+  },
+  "&Name:": {
+    "es": "&Nombre:",
+    "ru": "&Имя:"
+  },
+  "&Path in backup:": {
+    "es": "&Ruta en la copia:",
+    "ru": "&Путь в копии:"
+  },
+  "&Report unchanged entries": {
+    "es": "&Mostrar entradas sin cambios",
+    "ru": "&Показывать записи без изменений"
+  },
+  "&Sample (%):": {
+    "es": "&Muestra (%):",
+    "ru": "&Выборка (%):"
+  },
+  "&Verification:": {
+    "es": "&Verificación:",
+    "ru": "&Проверка:"
+  },
+  "&Write changes to disk": {
+    "es": "&Escribir cambios en disco",
+    "ru": "&Записать изменения на диск"
+  },
+  "+ Pattern": {
+    "es": "+ Patrón",
+    "ru": "+ Шаблон"
+  },
+  "1 file · %d bytes": {
+    "es": "1 archivo · %d bytes",
+    "ru": "1 файл · %d байт"
+  },
+  "2D by backup": {
+    "es": "2D por copia",
+    "ru": "2D по резервной копии"
+  },
+  "2D by priority": {
+    "es": "2D por prioridad",
+    "ru": "2D по приоритету"
+  },
+  "3D overview": {
+    "es": "Vista general 3D",
+    "ru": "Обзор в 3D"
+  },
+  "Absolute path": {
+    "es": "Ruta absoluta",
+    "ru": "Абсолютный путь"
+  },
+  "Absolute path or glob": {
+    "es": "Ruta absoluta o patrón",
+    "ru": "Абсолютный путь или шаблон"
+  },
+  "Age slice": {
+    "es": "Corte por antigüedad",
+    "ru": "Срез по возрасту"
+  },
+  "All": {
+    "es": "Todos",
+    "ru": "Все"
+  },
+  "All parts by default": {
+    "es": "Por defecto, todas las partes",
+    "ru": "По умолчанию — все части"
+  },
+  "Already stored": {
+    "es": "Ya almacenado",
+    "ru": "Уже сохранено"
+  },
+  "Also compare local files with a finished backup. Needs keys in the configuration or decryption with the password (--disk).": {
+    "es": "Comparar también los archivos locales con una copia finalizada. Requiere claves en la configuración o descifrado con la contraseña (--disk).",
+    "ru": "Также сравнить локальные файлы с завершённой копией. Нужны ключи в конфигурации или расшифровка паролем (--disk)."
+  },
+  "Also report paths that do not need to be restored (--verbose).": {
+    "es": "Mostrar también las rutas que no necesitan restaurarse (--verbose).",
+    "ru": "Показывать также пути, которые не нужно восстанавливать (--verbose)."
+  },
+  "Apply the restore instead of previewing it (--write). This can overwrite files on disk.": {
+    "es": "Aplicar la restauración en vez de previsualizarla (--write). Puede sobrescribir archivos en disco.",
+    "ru": "Выполнить восстановление вместо просмотра (--write). Файлы на диске могут быть перезаписаны."
+  },
+  "Archive files": {
+    "es": "Archivos guardados",
+    "ru": "Файлы архива"
+  },
+  "Archive snapshot": {
+    "es": "Instantánea del archivo",
+    "ru": "Снимок архива"
+  },
+  "As of %s.": {
+    "es": "Datos a fecha de %s.",
+    "ru": "По состоянию на %s."
+  },
+  "Back up the configured paths, continuing an interrupted backup if necessary. The storage’s space limit and retention rules apply.": {
+    "es": "Cree una copia de las rutas configuradas o reanude una copia interrumpida. Se aplican el límite de espacio y las reglas de conservación.",
+    "ru": "Создайте резервную копию настроенных путей или продолжите прерванное копирование. Применяются ограничение места и правила хранения."
+  },
+  "Backup · age": {
+    "es": "Copia · antigüedad",
+    "ru": "Копия · возраст"
+  },
+  "Backup · age in days (newest first)": {
+    "es": "Copia · antigüedad en días (más recientes primero)",
+    "ru": "Копия · возраст в днях (сначала новые)"
+  },
+  "Browse folders and files saved in your backups.": {
+    "es": "Explore carpetas y archivos guardados en las copias de seguridad.",
+    "ru": "Просмотр папок и файлов, сохранённых в резервных копиях."
+  },
+  "Browse local files and edit their backup priorities.": {
+    "es": "Explorar archivos locales y editar sus prioridades de copia.",
+    "ru": "Просмотр локальных файлов и настройка их приоритетов для бэкапа."
+  },
+  "Cancel": {
+    "es": "Cancelar",
+    "ru": "Отмена"
+  },
+  "Change the storage password and reseal its keys? The old password will no longer open this storage. Keep the new password safe; other hosts must connect again.": {
+    "es": "¿Cambiar la contraseña del almacenamiento y volver a proteger las claves? La contraseña anterior ya no abrirá este almacenamiento. Guarde la nueva contraseña; los demás equipos deberán conectarse de nuevo.",
+    "ru": "Изменить пароль хранилища и заново защитить ключи? Старый пароль больше не откроет хранилище. Сохраните новый пароль; на других узлах потребуется повторное подключение."
+  },
+  "Chart view": {
+    "es": "Vista del gráfico",
+    "ru": "Вид диаграммы"
+  },
+  "Checkpoints": {
+    "es": "Puntos de control",
+    "ru": "Контрольные точки"
+  },
+  "Command progress": {
+    "es": "Progreso del comando",
+    "ru": "Ход выполнения"
+  },
+  "Commands": {
+    "es": "Comandos",
+    "ru": "Команды"
+  },
+  "Compare files on &disk": {
+    "es": "Comparar archivos en &disco",
+    "ru": "Сравнить файлы на &диске"
+  },
+  "Compare storage with its database without repairing anything. Optionally read parts or compare the configured files on disk.": {
+    "es": "Compare el almacenamiento con su base de datos sin reparar nada. También puede leer las partes o comparar los archivos configurados en disco.",
+    "ru": "Сравните хранилище с его базой данных без исправлений. Можно также прочитать части или сравнить настроенные файлы на диске."
+  },
+  "Compression of new data by extension": {
+    "es": "Compresión de datos nuevos por extensión",
+    "ru": "Сжатие новых данных по расширению"
+  },
+  "Configuration not found: %s. Use --config to specify another file.": {
+    "es": "No se encontró la configuración: %s. Especifique otro archivo con --config.",
+    "ru": "Конфигурация не найдена: %s. Укажите другой файл с помощью --config."
+  },
+  "Confirm %s": {
+    "es": "Confirmar %s",
+    "ru": "Подтвердите %s"
+  },
+  "Copy diagnostic report": {
+    "es": "Copiar informe de diagnóstico",
+    "ru": "Копировать диагностический отчёт"
+  },
+  "Copy the most recent command messages (up to 256 KiB).": {
+    "es": "Copiar los mensajes más recientes del comando (hasta 256 KiB).",
+    "ru": "Копировать последние сообщения команды (до 256 КиБ)."
+  },
+  "Could not save the rule": {
+    "es": "No se pudo guardar la regla",
+    "ru": "Не удалось сохранить правило"
+  },
+  "Counting matching files…": {
+    "es": "Contando los archivos coincidentes…",
+    "ru": "Подсчёт подходящих файлов…"
+  },
+  "Current file map": {
+    "es": "Mapa del archivo actual",
+    "ru": "Карта текущего файла"
+  },
+  "Darker cells mean more files; each cell shows its exact count.": {
+    "es": "Las celdas más oscuras indican más archivos; cada celda muestra el número exacto.",
+    "ru": "Чем темнее ячейка, тем больше файлов. В ячейке указано точное количество."
+  },
+  "Default priority: 0": {
+    "es": "Prioridad predeterminada: 0",
+    "ru": "Приоритет по умолчанию: 0"
+  },
+  "Details": {
+    "es": "Detalles",
+    "ru": "Подробности"
+  },
+  "Directories": {
+    "es": "Directorios",
+    "ru": "Каталоги"
+  },
+  "Double-click a path to add its rule, or select a rule to see its matches.": {
+    "es": "Haga doble clic en una ruta para añadir su regla o seleccione una regla para ver sus coincidencias.",
+    "ru": "Дважды нажмите на путь, чтобы добавить правило. Выберите правило, чтобы увидеть совпадения."
+  },
+  "Double-click a path to create or select its exact rule.": {
+    "es": "Haga doble clic en una ruta para crear o seleccionar su regla exacta.",
+    "ru": "Дважды нажмите на путь, чтобы создать или выбрать точное правило."
+  },
+  "ETA ": {
+    "es": "Tiempo restante: ",
+    "ru": "Осталось: "
+  },
+  "Edit priority": {
+    "es": "Editar prioridad",
+    "ru": "Изменить число"
+  },
+  "Effective priority": {
+    "es": "Prioridad efectiva",
+    "ru": "Эффективный приоритет"
+  },
+  "Effective rule": {
+    "es": "Regla efectiva",
+    "ru": "Действующее правило"
+  },
+  "Excluded": {
+    "es": "Excluido",
+    "ru": "Исключено"
+  },
+  "Extension": {
+    "es": "Extensión",
+    "ru": "Расширение"
+  },
+  "Files": {
+    "es": "Archivos",
+    "ru": "Файлы"
+  },
+  "Filter recent events by kind": {
+    "es": "Filtrar eventos recientes por tipo",
+    "ru": "Фильтр событий по типу"
+  },
+  "Finished · %p%": {
+    "es": "Completado · %p%",
+    "ru": "Завершено · %p%"
+  },
+  "Folder loaded.": {
+    "es": "Carpeta cargada.",
+    "ru": "Папка загружена."
+  },
+  "From: ": {
+    "es": "Origen: ",
+    "ru": "Откуда: "
+  },
+  "Group": {
+    "es": "Grupo",
+    "ru": "Группа"
+  },
+  "Heat map": {
+    "es": "Mapa de calor",
+    "ru": "Тепловая карта"
+  },
+  "Initialize empty storage and save its keys in the selected configuration. Keep the new password safe: it cannot be recovered.": {
+    "es": "Inicialice un almacenamiento vacío y guarde sus claves en la configuración seleccionada. Guarde bien la nueva contraseña: no se puede recuperar.",
+    "ru": "Создайте пустое хранилище и сохраните ключи в выбранной конфигурации. Берегите новый пароль: восстановить его невозможно."
+  },
+  "Inventory compares stored objects with the database. Read parts to verify frames (--deep), or also decrypt using the password (--decrypt).": {
+    "es": "El inventario compara los objetos almacenados con la base de datos. Lea las partes para verificar las tramas (--deep) o descífrelas también con la contraseña (--decrypt).",
+    "ru": "Инвентаризация сравнивает объекты хранилища с базой. Можно прочитать части для проверки кадров (--deep) и расшифровать их с помощью пароля (--decrypt)."
+  },
+  "Inventory only": {
+    "es": "Solo inventario",
+    "ru": "Только инвентаризация"
+  },
+  "Join existing storage using its password. This saves the keys in the selected configuration.": {
+    "es": "Conéctese a un almacenamiento existente con su contraseña. Las claves se guardarán en la configuración seleccionada.",
+    "ru": "Подключитесь к существующему хранилищу с помощью пароля. Ключи будут сохранены в выбранной конфигурации."
+  },
+  "Kind": {
+    "es": "Tipo",
+    "ru": "Тип"
+  },
+  "Kind:": {
+    "es": "Tipo:",
+    "ru": "Тип:"
+  },
+  "Last checkpoint": {
+    "es": "Último punto de control",
+    "ru": "Последняя контрольная точка"
+  },
+  "Latest version of each file": {
+    "es": "Última versión de cada archivo",
+    "ru": "Последняя версия каждого файла"
+  },
+  "Loading folder…": {
+    "es": "Cargando carpeta…",
+    "ru": "Загрузка папки…"
+  },
+  "Local configuration": {
+    "es": "Configuración local",
+    "ru": "Локальная конфигурация"
+  },
+  "Local destination path": {
+    "es": "Ruta local de destino",
+    "ru": "Локальный путь назначения"
+  },
+  "Local paths": {
+    "es": "Rutas locales",
+    "ru": "Локальные пути"
+  },
+  "Matched files: %d · %d bytes": {
+    "es": "Archivos coincidentes: %d · %d bytes",
+    "ru": "Подходящих файлов: %d · %d байт"
+  },
+  "Message": {
+    "es": "Mensaje",
+    "ru": "Сообщение"
+  },
+  "Metric": {
+    "es": "Indicador",
+    "ru": "Показатель"
+  },
+  "Mode": {
+    "es": "Modo",
+    "ru": "Режим"
+  },
+  "Modified": {
+    "es": "Modificado",
+    "ru": "Изменено"
+  },
+  "Name": {
+    "es": "Nombre",
+    "ru": "Имя"
+  },
+  "New data": {
+    "es": "Datos nuevos",
+    "ru": "Новые данные"
+  },
+  "New rule": {
+    "es": "Nueva regla",
+    "ru": "Новое правило"
+  },
+  "Newest by default": {
+    "es": "Por defecto, la más reciente",
+    "ru": "По умолчанию — последняя"
+  },
+  "Newest finished by default": {
+    "es": "Por defecto, la última finalizada",
+    "ru": "По умолчанию — последняя завершённая"
+  },
+  "Next checkpoint": {
+    "es": "Siguiente punto de control",
+    "ru": "Следующая контрольная точка"
+  },
+  "No": {
+    "es": "No",
+    "ru": "Нет"
+  },
+  "No command running.": {
+    "es": "Ningún comando en ejecución.",
+    "ru": "Нет активной команды."
+  },
+  "No matching rule": {
+    "es": "Sin regla aplicable",
+    "ru": "Нет правила"
+  },
+  "No retained regular files.": {
+    "es": "No hay archivos normales conservados.",
+    "ru": "Нет сохранённых обычных файлов."
+  },
+  "OK": {
+    "es": "Aceptar",
+    "ru": "ОК"
+  },
+  "Open files": {
+    "es": "Abrir archivos",
+    "ru": "Открыть файлы"
+  },
+  "Optional backup to read from (--backup).": {
+    "es": "Copia opcional desde la que se leerán los datos (--backup).",
+    "ru": "Необязательный выбор копии для чтения (--backup)."
+  },
+  "Optional finished backup for the disk comparison (--backup).": {
+    "es": "Copia finalizada opcional para comparar con el disco (--backup).",
+    "ru": "Необязательный выбор завершённой копии для сравнения с диском (--backup)."
+  },
+  "Optional name for the backup (--name).": {
+    "es": "Nombre opcional de la copia (--name).",
+    "ru": "Необязательное имя копии (--name)."
+  },
+  "Optional share of parts to read: greater than 0 and at most 100. Later checks rotate through the parts (--sample).": {
+    "es": "Porcentaje opcional de partes que leer: mayor que 0 y hasta 100. Las comprobaciones posteriores rotan entre las partes (--sample).",
+    "ru": "Необязательный процент проверяемых частей: больше 0 и не больше 100. При последующих проверках части чередуются (--sample)."
+  },
+  "Original": {
+    "es": "Original",
+    "ru": "Исходный размер"
+  },
+  "Owner": {
+    "es": "Propietario",
+    "ru": "Владелец"
+  },
+  "Path": {
+    "es": "Ruta",
+    "ru": "Путь"
+  },
+  "Pattern": {
+    "es": "Patrón",
+    "ru": "Шаблон"
+  },
+  "Pause": {
+    "es": "Pausar",
+    "ru": "Пауза"
+  },
+  "Pause requested — waiting at safe points.": {
+    "es": "Pausa solicitada; esperando un punto seguro.",
+    "ru": "Запрошена пауза — ожидание безопасной остановки."
+  },
+  "Preview a restore using the storage password. Nothing is written to the destination unless you select Write changes to disk. Writing can replace existing files and their attributes.": {
+    "es": "Revise la restauración con la contraseña del almacenamiento. No se escribirá nada a menos que seleccione «Escribir cambios en disco». La escritura puede reemplazar archivos existentes y sus atributos.",
+    "ru": "Просмотрите план восстановления, используя пароль хранилища. Запись выполняется только при выборе «Записать изменения на диск». Существующие файлы и их атрибуты могут быть заменены."
+  },
+  "Priority": {
+    "es": "Prioridad",
+    "ru": "Приоритет"
+  },
+  "Priority %d": {
+    "es": "Prioridad %d",
+    "ru": "Приоритет %d"
+  },
+  "Priority 0 excludes matching paths.": {
+    "es": "La prioridad 0 excluye las rutas coincidentes.",
+    "ru": "Приоритет 0 исключает совпавшие пути."
+  },
+  "Priority saved.": {
+    "es": "Prioridad guardada.",
+    "ru": "Приоритет сохранён."
+  },
+  "Priority slice": {
+    "es": "Corte por prioridad",
+    "ru": "Срез по приоритету"
+  },
+  "Progress details": {
+    "es": "Detalles del progreso",
+    "ru": "Подробности выполнения"
+  },
+  "Read and verify parts": {
+    "es": "Leer y verificar partes",
+    "ru": "Прочитать и проверить части"
+  },
+  "Ready to run %s.": {
+    "es": "Todo listo para ejecutar %s.",
+    "ru": "Всё готово к запуску %s."
+  },
+  "Ready.": {
+    "es": "Listo.",
+    "ru": "Готово."
+  },
+  "Recent events": {
+    "es": "Eventos recientes",
+    "ru": "Последние события"
+  },
+  "Resume": {
+    "es": "Reanudar",
+    "ru": "Продолжить"
+  },
+  "Retained file count": {
+    "es": "Cantidad de archivos conservados",
+    "ru": "Количество сохранённых файлов"
+  },
+  "Retained file count by age and priority": {
+    "es": "Cantidad de archivos conservados por antigüedad y prioridad",
+    "ru": "Количество сохранённых файлов по возрасту и приоритету"
+  },
+  "Rule": {
+    "es": "Regla",
+    "ru": "Правило"
+  },
+  "Rules": {
+    "es": "Reglas",
+    "ru": "Правила"
+  },
+  "Run %s": {
+    "es": "Ejecutar %s",
+    "ru": "Запустить %s"
+  },
+  "Run command": {
+    "es": "Ejecutar comando",
+    "ru": "Запустить команду"
+  },
+  "Running %s…": {
+    "es": "Ejecutando %s…",
+    "ru": "Выполняется %s…"
+  },
+  "Save priority": {
+    "es": "Guardar prioridad",
+    "ru": "Сохранить приоритет"
+  },
+  "Saved to the local configuration": {
+    "es": "Se guardan de inmediato",
+    "ru": "Записываются сразу"
+  },
+  "Scanned": {
+    "es": "Examinado",
+    "ru": "Просканировано"
+  },
+  "Select a local file or folder. Priority 0 excludes it.": {
+    "es": "Seleccione un archivo o carpeta local. La prioridad 0 lo excluye.",
+    "ru": "Выберите локальный файл или папку. Приоритет 0 исключает путь."
+  },
+  "Select a path or rule.": {
+    "es": "Seleccione una ruta o regla.",
+    "ru": "Выберите путь или правило."
+  },
+  "Select a path to see which rule sets its priority.": {
+    "es": "Seleccione una ruta para ver qué regla determina su prioridad.",
+    "ru": "Выберите путь, чтобы увидеть правило, которое задаёт его приоритет."
+  },
+  "Sent": {
+    "es": "Enviado",
+    "ru": "Отправлено"
+  },
+  "Size": {
+    "es": "Tamaño",
+    "ru": "Размер"
+  },
+  "Snapshot:": {
+    "es": "Instantánea:",
+    "ru": "Снимок:"
+  },
+  "Space freed": {
+    "es": "Espacio liberado",
+    "ru": "Освобождено места"
+  },
+  "Space saved": {
+    "es": "Espacio ahorrado",
+    "ru": "Сэкономлено места"
+  },
+  "Space used": {
+    "es": "Espacio usado",
+    "ru": "Занято места"
+  },
+  "Space used: ": {
+    "es": "Espacio usado: ",
+    "ru": "Занято места: "
+  },
+  "Start time by default": {
+    "es": "Por defecto, la hora de inicio",
+    "ru": "По умолчанию — время запуска"
+  },
+  "Starting…": {
+    "es": "Iniciando…",
+    "ru": "Запуск…"
+  },
+  "Stop": {
+    "es": "Detener",
+    "ru": "Остановить"
+  },
+  "Stopping %s — waiting for the command to finish…": {
+    "es": "Deteniendo %s; esperando a que termine el comando…",
+    "ru": "Остановка %s — ожидание завершения команды…"
+  },
+  "Stored": {
+    "es": "Almacenado",
+    "ru": "Сохранено"
+  },
+  "The absolute path of a file or directory in the backup (--path).": {
+    "es": "Ruta absoluta del archivo o directorio en la copia (--path).",
+    "ru": "Абсолютный путь к файлу или каталогу в копии (--path)."
+  },
+  "This folder is empty.": {
+    "es": "Esta carpeta está vacía.",
+    "ru": "Папка пуста."
+  },
+  "Time": {
+    "es": "Hora",
+    "ru": "Время"
+  },
+  "To: ": {
+    "es": "Destino: ",
+    "ru": "Куда: "
+  },
+  "Upload queue": {
+    "es": "Cola de carga",
+    "ru": "Очередь передачи"
+  },
+  "Uploads": {
+    "es": "Cargas",
+    "ru": "Передачи"
+  },
+  "Use the current password to set a new storage password and reseal the keys. Keep the new password safe. Other hosts must connect again.": {
+    "es": "Use la contraseña actual para establecer otra y volver a proteger las claves. Guarde bien la nueva contraseña. Los demás equipos deberán conectarse de nuevo.",
+    "ru": "Используйте текущий пароль для установки нового пароля и повторной защиты ключей. Сохраните новый пароль. На других узлах потребуется повторное подключение."
+  },
+  "Value": {
+    "es": "Valor",
+    "ru": "Значение"
+  },
+  "Verify and decrypt parts": {
+    "es": "Verificar y descifrar partes",
+    "ru": "Проверить и расшифровать части"
+  },
+  "View last result": {
+    "es": "Ver último resultado",
+    "ru": "Последний результат"
+  },
+  "Walk ETA ": {
+    "es": "Tiempo restante de recorrido: ",
+    "ru": "До конца обхода: "
+  },
+  "Where the backed-up path should appear on this computer (--to). Required even for a preview.": {
+    "es": "Dónde restaurar la ruta en este equipo (--to). Obligatorio incluso para la vista previa.",
+    "ru": "Где на этом компьютере восстановить путь из копии (--to). Требуется даже для предварительного просмотра."
+  },
+  "Write %q from %s to %q? This is not a dry run. Existing files and their attributes at the destination can be replaced.": {
+    "es": "¿Escribir %q de %s en %q? No es una simulación. Los archivos existentes y sus atributos pueden reemplazarse.",
+    "ru": "Записать %q из %s в %q? Это не пробный запуск. Существующие файлы и их атрибуты могут быть заменены."
+  },
+  "Yes": {
+    "es": "Sí",
+    "ru": "Да"
+  },
+  "already stored": {
+    "es": "ya almacenado",
+    "ru": "уже сохранено"
+  },
+  "backup %q": {
+    "es": "la copia %q",
+    "ru": "копии %q"
+  },
+  "budget left ": {
+    "es": "tiempo restante: ",
+    "ru": "осталось времени: "
+  },
+  "choose a command": {
+    "es": "elija un comando",
+    "ru": "выберите команду"
+  },
+  "choose a part verification mode": {
+    "es": "elija un modo de verificación de partes",
+    "ru": "выберите режим проверки частей"
+  },
+  "compressing": {
+    "es": "comprimiendo",
+    "ru": "сжатие"
+  },
+  "configuration file": {
+    "es": "archivo de configuración",
+    "ru": "файл конфигурации"
+  },
+  "counting paths…": {
+    "es": "contando rutas…",
+    "ru": "подсчёт путей…"
+  },
+  "deleted": {
+    "es": "eliminado",
+    "ru": "удалено"
+  },
+  "enter an absolute path in the backup, such as /home/user": {
+    "es": "introduzca una ruta absoluta de la copia, como /home/user",
+    "ru": "введите абсолютный путь в копии, например /home/user"
+  },
+  "enter the destination path, even for a dry run": {
+    "es": "introduzca la ruta de destino incluso para una simulación",
+    "ru": "введите путь назначения даже для пробного запуска"
+  },
+  "error": {
+    "es": "error",
+    "ru": "ошибка"
+  },
+  "failed": {
+    "es": "fallido",
+    "ru": "сбой"
+  },
+  "info": {
+    "es": "información",
+    "ru": "информация"
+  },
+  "leave the sample empty for all parts, or enter a percentage greater than 0 and at most 100": {
+    "es": "deje la muestra en blanco para incluir todas las partes o introduzca un porcentaje mayor que 0 y menor o igual a 100",
+    "ru": "оставьте поле пустым для проверки всех частей или введите процент больше 0 и не больше 100"
+  },
+  "mixed": {
+    "es": "mixto",
+    "ru": "смешанный"
+  },
+  "not read": {
+    "es": "sin leer",
+    "ru": "не прочитано"
+  },
+  "print the version": {
+    "es": "mostrar la versión",
+    "ru": "вывести версию"
+  },
+  "queued": {
+    "es": "en cola",
+    "ru": "в очереди"
+  },
+  "resolve the restore destination: %w": {
+    "es": "no se pudo resolver el destino: %w",
+    "ru": "не удалось определить путь назначения: %w"
+  },
+  "skipped": {
+    "es": "omitido",
+    "ru": "пропущено"
+  },
+  "stage %d/%d": {
+    "es": "etapa %d/%d",
+    "ru": "этап %d/%d"
+  },
+  "starting": {
+    "es": "iniciando",
+    "ru": "запуск"
+  },
+  "the newest backup": {
+    "es": "la copia más reciente",
+    "ru": "последней копии"
+  },
+  "unchanged": {
+    "es": "sin cambios",
+    "ru": "без изменений"
+  },
+  "upkeep": {
+    "es": "mantenimiento",
+    "ru": "обслуживание"
+  },
+  "uploaded": {
+    "es": "transferido",
+    "ru": "передано"
+  },
+  "uploading": {
+    "es": "en transferencia",
+    "ru": "передача"
+  },
+  "version": {
+    "es": "versión",
+    "ru": "версия"
+  },
+  "walking": {
+    "es": "recorriendo",
+    "ru": "обход"
+  }
+}

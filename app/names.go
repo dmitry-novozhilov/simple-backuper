@@ -10,9 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/dmitry-novozhilov/simple-backuper/crypt"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 )
 
 // Contexts of encrypted names (spec, section 3): a file name is bound to
@@ -68,7 +70,7 @@ func findBackup(d *db.DB, what string) (db.Backup, error) {
 		return db.Backup{}, err
 	}
 	if len(backups) == 0 {
-		return db.Backup{}, errors.New("there are no backups yet")
+		return db.Backup{}, errors.New(i18n.T("there are no backups yet"))
 	}
 	if what == "" {
 		for i := len(backups) - 1; i >= 0; i-- {
@@ -88,7 +90,7 @@ func findBackup(d *db.DB, what string) (db.Backup, error) {
 	for _, b := range backups {
 		names = append(names, fmt.Sprintf("%d %q", b.N, b.Name))
 	}
-	return db.Backup{}, fmt.Errorf("no backup %q; there are: %s", what, strings.Join(names, ", "))
+	return db.Backup{}, fmt.Errorf(i18n.T("no backup %q; there are: %s"), what, strings.Join(names, ", "))
 }
 
 // lookup finds the row of an absolute path: 0 for "/".
@@ -103,7 +105,7 @@ func (s *session) lookup(d *db.DB, path string) (int64, error) {
 			return 0, err
 		}
 		if !ok {
-			return 0, fmt.Errorf("path %s was never backed up", path)
+			return 0, fmt.Errorf(i18n.T("path %s was never backed up"), path)
 		}
 		id = f.ID
 	}
@@ -168,6 +170,26 @@ func modeString(stMode uint32) string {
 	return b.String()
 }
 
+// showTable routes a report section to the frontend or its CLI rendering.
+// A leading newline in heading separates sections on the terminal only.
+func (e *Env) showTable(heading string, rows [][]string, empty string, right ...int) {
+	if len(rows) > 0 {
+		for i, header := range rows[0] {
+			rows[0][i] = i18n.T(header)
+		}
+	}
+	if e.ReportTable != nil {
+		e.ReportTable(strings.TrimPrefix(heading, "\n"), rows)
+		return
+	}
+	e.printf("%s:\n", heading)
+	if len(rows) == 1 && empty != "" {
+		e.printf("%s\n", empty)
+		return
+	}
+	table(e.out(), rows, right...)
+}
+
 // table prints rows in aligned columns; right says which columns align
 // to the right.
 func table(w io.Writer, rows [][]string, right ...int) {
@@ -177,7 +199,7 @@ func table(w io.Writer, rows [][]string, right ...int) {
 			if i >= len(width) {
 				width = append(width, 0)
 			}
-			width[i] = max(width[i], len(cell))
+			width[i] = max(width[i], utf8.RuneCountInString(cell))
 		}
 	}
 	for _, row := range rows {

@@ -23,6 +23,14 @@ func (s *session) showStorageStats(ctx context.Context, disp *display) error {
 	if err != nil {
 		return err
 	}
+	if deliver := s.env.StorageStats; deliver != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		disp.stop()
+		deliver(stats)
+		return nil
+	}
 	report := renderStorageStats(stats)
 	if err := disp.review(ctx, report); err != nil {
 		return err

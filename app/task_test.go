@@ -42,7 +42,7 @@ func TestRenderTask(t *testing.T) {
 		t.Errorf("status line of %d cells in 140", n)
 	}
 	s.phase = "loading the database"
-	if l := renderTaskStatus(s, 120).render(120, noColor); !strings.Contains(l, "25.0% · loading the database…") || strings.Contains(l, "holiday") || strings.Contains(l, "ETA") {
+	if l := renderTaskStatus(s, 120).render(120, noColor); !strings.Contains(l, "loading the database…") || strings.ContainsAny(l, "%█") || strings.Contains(l, "holiday") || strings.Contains(l, "ETA") {
 		t.Errorf("status line in a phase: %q", l)
 	}
 	s.phase = ""

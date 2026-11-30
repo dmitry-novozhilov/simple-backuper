@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/johannesboyne/gofakes3 v1.2.0
 	github.com/klauspost/compress v1.20.4
+	github.com/mappu/miqt v0.15.0
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f
 	golang.org/x/crypto v0.58.0

@@ -78,7 +78,7 @@ func (b *backup) maintain(ctx context.Context) error {
 
 // more tells whether the budget leaves time for another unit of work.
 func (b *backup) more(ctx context.Context) (bool, error) {
-	if err := ctx.Err(); err != nil {
+	if err := pausePoint(ctx); err != nil {
 		return false, err
 	}
 	return time.Now().Before(b.deadline), nil

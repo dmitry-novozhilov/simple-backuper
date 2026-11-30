@@ -15,6 +15,7 @@ import (
 
 	"github.com/dmitry-novozhilov/simple-backuper/crypt"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 )
 
@@ -345,47 +346,61 @@ func (s *session) uploadDelta(ctx context.Context, d *db.DB) (int64, error) {
 	return size, d.SetJournal(j)
 }
 
-// signedPut uploads what write writes with the signature appended, as one
-// stream, and returns the size of the object and the signature.
+// The final size of a compressed dump or delta is not known until it has
+// been written. Stage the exact signed object once, without buffering it
+// in RAM. Unlink the private scratch file immediately (also safe on crash).
 func (s *session) signedPut(ctx context.Context, name string, write func(io.Writer) error) (int64, []byte, error) {
-	pr, pw := io.Pipe()
-	type result struct {
-		size int64
-		sig  []byte
-		err  error
+	s.setPhase(fmt.Sprintf(i18n.T("preparing %s"), name))
+	f, err := os.CreateTemp(s.workDir, ".signed-db-*")
+	if err != nil {
+		return 0, nil, err
 	}
-	done := make(chan result, 1)
-	go func() {
-		h := sha512.New()
-		cw := &countWriter{w: io.MultiWriter(pw, h)}
-		err := write(cw)
-		var sig []byte
-		if err == nil {
-			sig = s.signer.SignDigest([64]byte(h.Sum(nil)))
-			_, err = pw.Write(sig)
-		}
-		pw.CloseWithError(err)
-		done <- result{cw.n + crypt.SigLen, sig, err}
-	}()
-	var src io.Reader = pr
+	defer f.Close()
+	if err = os.Remove(f.Name()); err != nil {
+		return 0, nil, err
+	}
+	h := sha512.New()
+	if err = write(contextWriter{ctx, io.MultiWriter(f, h)}); err != nil {
+		return 0, nil, err
+	}
+	if err = ctx.Err(); err != nil {
+		return 0, nil, err
+	}
+	sig := s.signer.SignDigest([64]byte(h.Sum(nil)))
+	if _, err = f.Write(sig); err != nil {
+		return 0, nil, err
+	}
+	size, err := f.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return 0, nil, err
+	}
+	if _, err = f.Seek(0, io.SeekStart); err != nil {
+		return 0, nil, err
+	}
+	var src io.Reader = f
 	if s.phase != nil {
-		p := &uploadProgress{r: pr, name: name, start: time.Now(), phase: s.phase}
+		p := &uploadProgress{r: f, name: name, total: size, start: time.Now(), phase: s.phase, measured: s.uploadPhase}
+		p.show(p.start)
 		s.uploading.Store(p)
 		defer s.uploading.Store(nil)
 		src = p
 	}
-	err := s.st.Put(ctx, name, src, -1)
-	pr.Close() // unblocks the writing if Put gave up early
-	res := <-done
-	// Put's error first: when it gives up, the writing fails only for
-	// writing into the closed pipe; when the writing fails, Put has its error.
-	if err != nil {
+	if err = s.st.Put(ctx, name, src, size); err != nil {
 		return 0, nil, err
 	}
-	if res.err != nil {
-		return 0, nil, res.err
+	return size, sig, nil
+}
+
+type contextWriter struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (w contextWriter) Write(b []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
 	}
-	return res.size, res.sig, nil
+	return w.w.Write(b)
 }
 
 // keepCopy keeps the closed work database as the local copy.

@@ -10,6 +10,7 @@ import (
 	"github.com/dmitry-novozhilov/simple-backuper/config"
 	"github.com/dmitry-novozhilov/simple-backuper/crypt"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 )
 
@@ -54,11 +55,11 @@ func Rekey(ctx context.Context, env *Env, opts RekeyOptions) error {
 	defer clear(password)
 	again, err := env.Password("The new password again: ")
 	if err != nil {
-		return fmt.Errorf("read password: %w", err)
+		return fmt.Errorf(i18n.T("read password: %w"), err)
 	}
 	defer clear(again)
 	if !bytes.Equal(password, again) {
-		return errors.New("the new passwords differ")
+		return errors.New(i18n.T("the new passwords differ"))
 	}
 	newKDF := crypt.NewKDFParams
 	if env.KDF != nil {

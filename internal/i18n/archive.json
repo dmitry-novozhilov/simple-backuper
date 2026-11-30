@@ -1,0 +1,50 @@
+{
+  "Archive folder": {
+    "es": "Carpeta del archivo",
+    "ru": "Папка архива"
+  },
+  "Archive location": {
+    "es": "Ubicación en el archivo",
+    "ru": "Расположение в архиве"
+  },
+  "Latest versions": {
+    "es": "Últimas versiones",
+    "ru": "Последние версии"
+  },
+  "No file selected": {
+    "es": "Ningún archivo seleccionado",
+    "ru": "Файл не выбран"
+  },
+  "No files in this folder.": {
+    "es": "No hay archivos en esta carpeta.",
+    "ru": "В этой папке нет файлов."
+  },
+  "Open Restore to choose an archive path and version.": {
+    "es": "Abre Restaurar para elegir una ruta y una versión del archivo.",
+    "ru": "Откройте восстановление, чтобы выбрать путь и версию из архива."
+  },
+  "Read-only view · Use Restore to write to disk.": {
+    "es": "Solo lectura · Usa Restaurar para escribir en el disco.",
+    "ru": "Режим просмотра · Запись на диск доступна через восстановление."
+  },
+  "Restore selected version": {
+    "es": "Restaurar la versión seleccionada",
+    "ru": "Восстановить выбранную версию"
+  },
+  "Select a file first.": {
+    "es": "Selecciona primero un archivo.",
+    "ru": "Сначала выберите файл."
+  },
+  "Selected path:": {
+    "es": "Ruta seleccionada:",
+    "ru": "Выбранный путь:"
+  },
+  "This file’s backup version is unavailable.": {
+    "es": "La versión de este archivo no está disponible.",
+    "ru": "Эта версия файла недоступна."
+  },
+  "This path contains bytes that cannot be entered in the restore form.": {
+    "es": "Esta ruta contiene bytes que no se pueden introducir en el formulario de restauración.",
+    "ru": "Этот путь содержит байты, которые нельзя ввести в форму восстановления."
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "config: %w": {
+    "ru": "конфигурация: %w",
+    "es": "configuración: %w"
+  },
+  "config %s: %w": {
+    "ru": "конфигурация %s: %w",
+    "es": "configuración %s: %w"
+  },
+  "config %s: storage is not set": {
+    "ru": "конфигурация %s: не задан параметр storage",
+    "es": "configuración %s: falta el parámetro storage"
+  },
+  "config %s: uploads %d, want 1 or more": {
+    "ru": "конфигурация %s: значение uploads (%d) должно быть не меньше 1",
+    "es": "configuración %s: uploads (%d) debe ser al menos 1"
+  },
+  "config %s: space_limit: %w": {
+    "ru": "конфигурация %s: space_limit: %w",
+    "es": "configuración %s: space_limit: %w"
+  },
+  "config %s: replica.space_limit: %w": {
+    "ru": "конфигурация %s: replica.space_limit: %w",
+    "es": "configuración %s: replica.space_limit: %w"
+  },
+  "config %s: the compression section is no longer used, the compression is chosen from the data; remove it": {
+    "ru": "конфигурация %s: раздел compression больше не используется; удалите его. Сжатие выбирается по данным",
+    "es": "configuración %s: elimine la sección compression; ya no se utiliza porque la compresión se elige según los datos"
+  },
+  "config %s: priority %d for %q, want 0 or more": {
+    "ru": "конфигурация %s: приоритет %d для %q не может быть отрицательным",
+    "es": "configuración %s: la prioridad %d de %q no puede ser negativa"
+  },
+  "config %s: files: %w": {
+    "ru": "конфигурация %s: files: %w",
+    "es": "configuración %s: files: %w"
+  },
+  "config %s: files pattern %q: %w": {
+    "ru": "конфигурация %s: шаблон %q в files: %w",
+    "es": "configuración %s: patrón %q en files: %w"
+  },
+  "enc_pub, sign_seed and hk must be set together, %d of 3 are": {
+    "ru": "ключи enc_pub, sign_seed и hk нужно задать вместе; указано %d из 3",
+    "es": "enc_pub, sign_seed y hk deben especificarse juntos; hay %d de 3"
+  },
+  "%s: %d bytes, want 32": {
+    "ru": "%s: получено байт: %d, требуется 32",
+    "es": "%s: %d bytes; se necesitan 32"
+  },
+  "size %q: want a number with an optional K, M, G or T": {
+    "ru": "размер %q: укажите число с необязательным суффиксом K, M, G или T",
+    "es": "tamaño %q: indique un número con el sufijo opcional K, M, G o T"
+  },
+  "config: files pattern %q: %w": {
+    "ru": "конфигурация: шаблон %q в files: %w",
+    "es": "configuración: patrón %q en files: %w"
+  },
+  "config: storage %q: no bucket": {
+    "ru": "конфигурация: в storage %q не задано имя бакета",
+    "es": "configuración: falta el nombre del bucket en storage %q"
+  },
+  "config: storage %q: no credentials in s3.access_key or AWS_ACCESS_KEY_ID": {
+    "ru": "конфигурация: для storage %q не заданы учётные данные ни в s3.access_key, ни в AWS_ACCESS_KEY_ID",
+    "es": "configuración: para storage %q no hay credenciales en s3.access_key ni en AWS_ACCESS_KEY_ID"
+  },
+  "config: storage %q: want s3://bucket/prefix or a directory": {
+    "ru": "конфигурация: storage %q должен быть адресом s3://bucket/prefix или путём к каталогу",
+    "es": "configuración: storage %q debe ser una dirección s3://bucket/prefix o un directorio"
+  },
+  "config: storage: %w": {
+    "ru": "конфигурация: storage: %w",
+    "es": "configuración: storage: %w"
+  },
+  "config %s: top level is %q, want an object": {
+    "ru": "конфигурация %s: верхний уровень имеет тип %q, требуется объект",
+    "es": "configuración %s: el nivel superior es de tipo %q; debe ser un objeto"
+  },
+  "invalid path or priority: %q, %d": {
+    "ru": "недопустимый путь или приоритет: %q, %d",
+    "es": "ruta o prioridad no válida: %q, %d"
+  },
+  "ambiguous files section": {
+    "ru": "раздел files указан несколько раз",
+    "es": "la sección files aparece más de una vez"
+  },
+  "a higher-precedence pattern overrides the priority for %q": {
+    "ru": "более приоритетный шаблон переопределяет приоритет для %q",
+    "es": "un patrón con mayor precedencia anula la prioridad de %q"
+  }
+}

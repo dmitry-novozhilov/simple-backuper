@@ -1,0 +1,330 @@
+{
+  "%.1f%%": {
+    "es": "%.1f %%",
+    "ru": "%.1f %%"
+  },
+  "%d %s": {
+    "es": "%d %s",
+    "ru": "%d %s"
+  },
+  "%d / %d %s": {
+    "es": "%d / %d %s",
+    "ru": "%d / %d %s"
+  },
+  "%d paths scanned": {
+    "es": "Rutas examinadas: %d",
+    "ru": "Просмотрено путей: %d"
+  },
+  "Archive path": {
+    "es": "Ruta del archivo",
+    "ru": "Путь в архиве"
+  },
+  "Back to result": {
+    "es": "Volver al resultado",
+    "ru": "Назад к результату"
+  },
+  "Backup": {
+    "es": "Copia de seguridad",
+    "ru": "Копия"
+  },
+  "Backup completed": {
+    "es": "Copia completada",
+    "ru": "Копия создана"
+  },
+  "Backup completed with warnings": {
+    "es": "Copia completada con advertencias",
+    "ru": "Копия создана с предупреждениями"
+  },
+  "CURRENT PHASE": {
+    "es": "FASE ACTUAL",
+    "ru": "ТЕКУЩАЯ ФАЗА"
+  },
+  "Check completed": {
+    "es": "Verificación completada",
+    "ru": "Проверка завершена"
+  },
+  "Check with decryption": {
+    "es": "Verificación con descifrado",
+    "ru": "Проверка с расшифровкой"
+  },
+  "Checking": {
+    "es": "Verificación en curso",
+    "ru": "Проверка идёт"
+  },
+  "Compare with disk": {
+    "es": "Comparación con el disco",
+    "ru": "Сравнение с диском"
+  },
+  "Comparing restore destination": {
+    "es": "Comparación del destino de restauración",
+    "ru": "Сравнение перед восстановлением"
+  },
+  "Completed": {
+    "es": "Completado",
+    "ru": "Завершено"
+  },
+  "Count": {
+    "es": "Cantidad",
+    "ru": "Количество"
+  },
+  "Counting paths. Total size and time remaining are not yet known.": {
+    "es": "Contando rutas. Aún no se conocen el tamaño total ni el tiempo restante.",
+    "ru": "Идёт подсчёт путей. Общий объём и оставшееся время пока неизвестны."
+  },
+  "Creating backup": {
+    "es": "Creación de la copia",
+    "ru": "Создание копии"
+  },
+  "Current file read / size": {
+    "es": "Leído del archivo actual / tamaño",
+    "ru": "Прочитано из текущего файла / размер"
+  },
+  "Current path": {
+    "es": "Ruta actual",
+    "ru": "Текущий путь"
+  },
+  "Deep check": {
+    "es": "Verificación profunda",
+    "ru": "Глубокая проверка"
+  },
+  "Diagnostic text": {
+    "es": "Texto de diagnóstico",
+    "ru": "Текст диагностики"
+  },
+  "Diagnostics": {
+    "es": "Diagnóstico",
+    "ru": "Диагностика"
+  },
+  "Differences found": {
+    "es": "Se encontraron diferencias",
+    "ru": "Найдены расхождения"
+  },
+  "Disk differences (timing unclear)": {
+    "es": "Diferencias con el disco (momento incierto)",
+    "ru": "Расхождения с диском (время изменений неизвестно)"
+  },
+  "Example": {
+    "es": "Ejemplo",
+    "ru": "Пример"
+  },
+  "Files on disk may have changed since the backup. A difference does not by itself indicate archive damage.": {
+    "es": "Los archivos del disco pueden haber cambiado desde la copia. Una diferencia por sí sola no indica daños en el archivo de respaldo.",
+    "ru": "Файлы на диске могли измениться после копирования. Само по себе расхождение не свидетельствует о повреждении архива."
+  },
+  "Final path": {
+    "es": "Ruta de destino final",
+    "ru": "Итоговый путь"
+  },
+  "Finding": {
+    "es": "Hallazgo",
+    "ru": "Находка"
+  },
+  "Finished at": {
+    "es": "Fecha y hora de finalización",
+    "ru": "Время завершения"
+  },
+  "Inventory check": {
+    "es": "Inventario",
+    "ru": "Инвентаризация"
+  },
+  "Likely changes after backup": {
+    "es": "Cambios probables después de la copia",
+    "ru": "Вероятные изменения после копирования"
+  },
+  "Likely changes during backup": {
+    "es": "Cambios probables durante la copia",
+    "ru": "Вероятные изменения во время копирования"
+  },
+  "No data was written.": {
+    "es": "No se ha escrito ningún dato.",
+    "ru": "Данные не записаны."
+  },
+  "No problems found.": {
+    "es": "No se encontraron problemas.",
+    "ru": "Проблем не найдено."
+  },
+  "Open archive": {
+    "es": "Abrir archivo de respaldo",
+    "ru": "Открыть архив"
+  },
+  "Operation log": {
+    "es": "Registro de la operación",
+    "ru": "Журнал операции"
+  },
+  "Pause requested": {
+    "es": "Pausa solicitada",
+    "ru": "Запрошена пауза"
+  },
+  "Paused": {
+    "es": "En pausa",
+    "ru": "На паузе"
+  },
+  "Processing backup data": {
+    "es": "Procesamiento de los datos de la copia",
+    "ru": "Обработка данных копии"
+  },
+  "Restore completed": {
+    "es": "Restauración completada",
+    "ru": "Восстановление завершено"
+  },
+  "Restore preview completed": {
+    "es": "Vista previa de restauración completada",
+    "ru": "Предпросмотр восстановления готов"
+  },
+  "Restoring": {
+    "es": "Restaurando",
+    "ru": "Восстановление"
+  },
+  "Result": {
+    "es": "Resultado",
+    "ru": "Результат"
+  },
+  "Review the findings and verify access to the listed objects.": {
+    "es": "Revise los hallazgos y compruebe el acceso a los objetos indicados.",
+    "ru": "Просмотрите находки и проверьте доступность указанных объектов."
+  },
+  "Review the warnings before relying on this backup.": {
+    "es": "Revise las advertencias antes de confiar en esta copia.",
+    "ru": "Просмотрите предупреждения, прежде чем использовать эту копию."
+  },
+  "Select an event to read its full text.": {
+    "es": "Seleccione un evento para leer su texto completo.",
+    "ru": "Выберите событие, чтобы прочитать его полный текст."
+  },
+  "Selected event": {
+    "es": "Evento seleccionado",
+    "ru": "Выбранное событие"
+  },
+  "Source": {
+    "es": "Origen",
+    "ru": "Источник"
+  },
+  "Stopping": {
+    "es": "Deteniendo",
+    "ru": "Остановка"
+  },
+  "Storage limit": {
+    "es": "Límite del almacenamiento",
+    "ru": "Лимит хранилища"
+  },
+  "Storage problems": {
+    "es": "Problemas de almacenamiento",
+    "ru": "Проблемы хранилища"
+  },
+  "Storage problems found": {
+    "es": "Se encontraron problemas de almacenamiento",
+    "ru": "Найдены проблемы хранилища"
+  },
+  "The verdict will appear when the check finishes.": {
+    "es": "El resultado aparecerá al terminar la verificación.",
+    "ru": "Итоговый вердикт появится после завершения проверки."
+  },
+  "This report covers the newest stored version of each file. For new data in one backup, open that operation’s details.": {
+    "es": "El informe abarca la versión guardada más reciente de cada archivo. Para los datos nuevos de una copia, abra los detalles de esa operación.",
+    "ru": "Отчёт охватывает новейшие сохранённые версии файлов. Сжатие новых данных за один запуск показано в деталях операции."
+  },
+  "Verdict": {
+    "es": "Resultado de la verificación",
+    "ru": "Вердикт"
+  },
+  "Waiting for a safe point.": {
+    "es": "Esperando un punto seguro.",
+    "ru": "Ждём безопасной границы операции."
+  },
+  "Waiting for the command to finish safely.": {
+    "es": "Esperando que la operación se detenga de forma segura.",
+    "ru": "Ожидается безопасная остановка команды."
+  },
+  "Walking files": {
+    "es": "Recorrido de archivos",
+    "ru": "Обход файлов"
+  },
+  "Warnings only": {
+    "es": "Solo advertencias",
+    "ru": "Только предупреждения"
+  },
+  "Work is paused at a safe point.": {
+    "es": "El trabajo se ha pausado en un punto seguro.",
+    "ru": "Обработка приостановлена на безопасной границе."
+  },
+  "backup path missing from disk": {
+    "es": "Falta en disco una ruta de la copia",
+    "ru": "Путь из копии отсутствует на диске"
+  },
+  "cannot check path on disk": {
+    "es": "No se pudo comprobar la ruta en disco",
+    "ru": "Не удалось проверить путь на диске"
+  },
+  "cannot walk path on disk": {
+    "es": "No se pudo recorrer la ruta en disco",
+    "ru": "Не удалось обойти путь на диске"
+  },
+  "incomplete version": {
+    "es": "Versión incompleta",
+    "ru": "Неполная версия"
+  },
+  "lock": {
+    "es": "Bloqueo",
+    "ru": "Блокировка"
+  },
+  "no backup to compare with disk": {
+    "es": "No hay copia para comparar con el disco",
+    "ru": "Нет копии для сравнения с диском"
+  },
+  "object without a record": {
+    "es": "Objeto sin registro",
+    "ru": "Объект без записи"
+  },
+  "pack missing from the storage": {
+    "es": "Falta un paquete en el almacenamiento",
+    "ru": "Пакет отсутствует в хранилище"
+  },
+  "pack of the wrong size": {
+    "es": "Tamaño de paquete incorrecto",
+    "ru": "Неверный размер пакета"
+  },
+  "part beyond the end of its pack": {
+    "es": "Parte fuera de los límites de su paquete",
+    "ru": "Часть выходит за границы пакета"
+  },
+  "part missing from the storage": {
+    "es": "Falta una parte en el almacenamiento",
+    "ru": "Часть отсутствует в хранилище"
+  },
+  "part of the wrong size": {
+    "es": "Tamaño de parte incorrecto",
+    "ru": "Неверный размер части"
+  },
+  "part that does not decrypt": {
+    "es": "No se pudo descifrar la parte",
+    "ru": "Часть не расшифровывается"
+  },
+  "part that does not parse": {
+    "es": "No se pudo interpretar la parte",
+    "ru": "Часть не читается"
+  },
+  "part with the wrong frames": {
+    "es": "Bloques incorrectos en la parte",
+    "ru": "Некорректные блоки части"
+  },
+  "parts without a database": {
+    "es": "Partes sin base de datos",
+    "ru": "Части без базы данных"
+  },
+  "path differs from backup": {
+    "es": "La ruta difiere de la copia",
+    "ru": "Путь отличается от копии"
+  },
+  "path on disk missing from backup": {
+    "es": "Falta en la copia una ruta del disco",
+    "ru": "Путь на диске отсутствует в копии"
+  },
+  "stale lock": {
+    "es": "Bloqueo obsoleto",
+    "ru": "Устаревшая блокировка"
+  },
+  "stray object": {
+    "es": "Objeto ajeno",
+    "ru": "Посторонний объект"
+  }
+}

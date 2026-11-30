@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"golang.org/x/term"
+
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 )
 
 // display shows the progress of a command while it runs: a status line on
@@ -34,8 +36,8 @@ type display struct {
 	active      bool
 	errs        []string // full screen: error lines to print when it closes
 	lostErrs    int
-	samples     []sample      // recent work, for the rate
-	upSamples   []upSample    // recent uploads, for their rate and how full they were
+	sampler     progressSampler
+	eventFilter int           // index in tuiEventFilters; zero shows every kind
 	presses     int           // of q or Ctrl-C on the full screen
 	restoreTerm func()        // full screen: puts the terminal back
 	inputDone   chan struct{} // nil without raw terminal input, closed on EOF
@@ -53,30 +55,27 @@ const (
 	fullScreen
 )
 
-type sample struct {
-	at   time.Time
-	done int64
-}
-
-type upSample struct {
-	at   time.Time
-	sent int64
-	busy float64
-}
-
 // maxErrLines bounds the errors kept for printing after the full screen.
 const maxErrLines = 1000
 
 // startDisplay picks the display for the terminals at hand and starts it.
 // cancel is what q on the full screen calls.
 func startDisplay(env *Env, tui bool, prog *progress, cancel context.CancelFunc) (*display, error) {
+	if err := canShow(env, tui); err != nil {
+		return nil, err
+	}
+	if r := env.Progress; r != nil {
+		r.attach(prog)
+		if !tui {
+			e := *env
+			e.diagnostics = prog
+			return &display{env: &e, prog: prog}, nil
+		}
+	}
 	stdout, _ := env.out().(*os.File)
 	stderr, _ := env.err().(*os.File)
 	switch {
 	case tui:
-		if err := canShow(env, tui); err != nil {
-			return nil, err
-		}
 		d := newDisplay(env, fullScreen, stdout, termSize(stdout), prog, cancel)
 		d.enterFullScreen()
 		d.start()
@@ -96,7 +95,7 @@ func canShow(env *Env, tui bool) error {
 		return nil
 	}
 	if stdout, _ := env.out().(*os.File); stdout == nil || !term.IsTerminal(int(stdout.Fd())) {
-		return errors.New("--tui needs a terminal on stdout")
+		return errors.New(i18n.T("--tui needs a terminal on stdout"))
 	}
 	return nil
 }
@@ -111,6 +110,7 @@ func (s *session) show(tui bool, prog *progress, cancel context.CancelFunc, titl
 	}
 	s.env = disp.env
 	s.phase = prog.setPhase
+	s.uploadPhase = prog.uploadPhase
 	return disp, nil
 }
 
@@ -189,6 +189,15 @@ func (d *display) key(c byte) {
 		d.drawLocked()
 		return
 	}
+	if (c == 'f' || c == 'F') && d.mode == fullScreen {
+		d.eventFilter = (d.eventFilter + 1) % len(tuiEventFilters)
+		d.drawLocked()
+		return
+	}
+	if (c == 'p' || c == 'P') && d.presses == 0 && d.prog.pause != nil {
+		d.prog.pause.Toggle()
+		return
+	}
 	if c != 'q' && c != 'Q' && c != 3 {
 		return
 	}
@@ -200,9 +209,9 @@ func (d *display) key(c byte) {
 	}
 	d.restoreTerm()
 	if !d.prog.isTask() {
-		fmt.Fprintln(d.realErr, "simple-backuper: quit without saving the progress")
+		fmt.Fprintln(d.realErr, i18n.T("simple-backuper: quit without saving the progress"))
 	} else {
-		fmt.Fprintln(d.realErr, "simple-backuper: quit")
+		fmt.Fprintln(d.realErr, i18n.T("simple-backuper: quit"))
 	}
 	os.Exit(130)
 }
@@ -234,9 +243,7 @@ func (d *display) drawLocked() {
 	if !d.active {
 		return
 	}
-	s := d.prog.read(time.Now())
-	s.rate = d.rate(s)
-	s.upRate, s.upBusy = d.uploadRate(s)
+	s := d.sampler.read(d.prog, time.Now())
 	w, h := d.size()
 	switch d.mode {
 	case statusLine:
@@ -248,6 +255,7 @@ func (d *display) drawLocked() {
 			fmt.Fprint(d.out, "\r"+l(s, w-1).render(w-1, d.palette)+"\x1b[K")
 		}
 	case fullScreen:
+		s.filterRecent(d.eventFilter)
 		var b strings.Builder
 		b.WriteString("\x1b[H")
 		var lines []tline
@@ -270,59 +278,12 @@ func (d *display) drawLocked() {
 	}
 }
 
-// rate is the work done per second over the last half minute. Work
-// counted anew, a task's next stage, starts the samples anew.
-func (d *display) rate(s screen) float64 {
-	done := s.rated()
-	if n := len(d.samples); n > 0 && done < d.samples[n-1].done {
-		d.samples = d.samples[:0]
-	}
-	if n := len(d.samples); n == 0 || s.now.Sub(d.samples[n-1].at) >= time.Second {
-		d.samples = append(d.samples, sample{s.now, done})
-	}
-	for len(d.samples) > 2 && s.now.Sub(d.samples[0].at) > 30*time.Second {
-		d.samples = d.samples[1:]
-	}
-	first := d.samples[0]
-	span := s.now.Sub(first.at).Seconds()
-	if span < 2 {
-		return 0
-	}
-	return float64(done-first.done) / span
-}
-
-// uploadRate is the bytes sent per second and how full the uploads were,
-// on average, over the last half minute: full all along, the network or
-// the server holds the backup back; mostly empty, reading and compressing
-// do.
-func (d *display) uploadRate(s screen) (rate, busy float64) {
-	u := s.up
-	if !u.known {
-		d.upSamples = d.upSamples[:0]
-		return 0, 0
-	}
-	// Samples come with every frame and every line of output; a few a
-	// second are enough.
-	if n := len(d.upSamples); n == 0 || s.now.Sub(d.upSamples[n-1].at) >= 200*time.Millisecond {
-		d.upSamples = append(d.upSamples, upSample{s.now, u.sent, u.busy()})
-	}
-	for len(d.upSamples) > 2 && s.now.Sub(d.upSamples[0].at) > 30*time.Second {
-		d.upSamples = d.upSamples[1:]
-	}
-	for _, x := range d.upSamples {
-		busy += x.busy
-	}
-	busy /= float64(len(d.upSamples))
-	first := d.upSamples[0]
-	if span := s.now.Sub(first.at).Seconds(); u.counts && span >= 2 && u.sent >= first.sent {
-		rate = float64(u.sent-first.sent) / span
-	}
-	return rate, busy
-}
-
 // stop takes the display down: clears the status line, or leaves the full
 // screen and prints the errors it showed. The output goes as it is again.
 func (d *display) stop() {
+	if r := d.env.Progress; r != nil {
+		r.finish(d.prog)
+	}
 	if d.mode == noDisplay {
 		return
 	}

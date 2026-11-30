@@ -9,10 +9,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/dmitry-novozhilov/simple-backuper/cdc"
 	"github.com/dmitry-novozhilov/simple-backuper/config"
 	"github.com/dmitry-novozhilov/simple-backuper/crypt"
+	"github.com/dmitry-novozhilov/simple-backuper/db"
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 	"github.com/dmitry-novozhilov/simple-backuper/storage"
 )
 
@@ -30,8 +33,22 @@ type Env struct {
 	// cdc.Default. Tests use small frames.
 	CDC cdc.Params
 
-	wrap func(storage.Backend) storage.Backend // tests: stands between the command and the storage
-	zmin int64                                 // tests: the plaintext a compression class needs measured, compression.MinMeasured if 0
+	// Progress lets a frontend poll the command's progress. Supply a fresh
+	// reader per command. It replaces the implicit terminal status line;
+	// stdout and stderr still carry the usual messages and final report.
+	Progress *ProgressReader
+	// StorageStats receives the result of Stats with Storage set, instead
+	// of a rendered report. It runs once on the command goroutine after a
+	// successful query and release of the database and its local lock.
+	StorageStats func(*db.StorageStats)
+	// ReportTable receives each ls or compression stats table instead of
+	// its text rendering. The first row contains headers; a frontend may
+	// retain the rows after the callback returns.
+	ReportTable func(title string, rows [][]string)
+
+	diagnostics *progress                             // nonterminal frontend: record diagnostics where they originate
+	wrap        func(storage.Backend) storage.Backend // tests: stands between the command and the storage
+	zmin        int64                                 // tests: the plaintext a compression class needs measured, compression.MinMeasured if 0
 }
 
 func (e *Env) out() io.Writer {
@@ -42,7 +59,7 @@ func (e *Env) out() io.Writer {
 }
 
 func (e *Env) printf(format string, args ...any) {
-	fmt.Fprintf(e.out(), format, args...)
+	fmt.Fprintf(e.out(), i18n.T(format), args...)
 }
 
 func (e *Env) err() io.Writer {
@@ -53,6 +70,13 @@ func (e *Env) err() io.Writer {
 }
 
 func (e *Env) errorf(format string, args ...any) {
+	format = i18n.T(format)
+	if e.diagnostics != nil {
+		msg := fmt.Sprintf(format, args...)
+		e.diagnostics.event(evError, "", strings.TrimSuffix(msg, "\n"))
+		io.WriteString(e.err(), msg)
+		return
+	}
 	fmt.Fprintf(e.err(), format, args...)
 }
 
@@ -60,10 +84,10 @@ func (e *Env) errorf(format string, args ...any) {
 func (e *Env) password(prompt string) ([]byte, error) {
 	p, err := e.Password(prompt)
 	if err != nil {
-		return nil, fmt.Errorf("read password: %w", err)
+		return nil, fmt.Errorf(i18n.T("read password: %w"), err)
 	}
 	if len(p) == 0 {
-		return nil, errors.New("empty password")
+		return nil, errors.New(i18n.T("empty password"))
 	}
 	return p, nil
 }

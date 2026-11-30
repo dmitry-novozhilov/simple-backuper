@@ -9,6 +9,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -575,8 +576,8 @@ type FileContent struct {
 
 // NewestContents returns the content of every file whose newest version is
 // a regular file. A part shared by several files counts for each of them.
-func (d *DB) NewestContents() ([]FileContent, error) {
-	rows, err := d.sql.Query(`
+func (d *DB) NewestContents(ctx context.Context) ([]FileContent, error) {
+	rows, err := d.sql.QueryContext(ctx, `
 SELECT v.file_id, v.size, COALESCE(SUM(p.size), 0), COALESCE(SUM(length(p.frames)), 0)
 FROM versions v
 LEFT JOIN version_parts vp ON vp.version_id = v.id

@@ -16,6 +16,7 @@ import (
 	"github.com/dmitry-novozhilov/simple-backuper/cdc"
 	"github.com/dmitry-novozhilov/simple-backuper/compression"
 	"github.com/dmitry-novozhilov/simple-backuper/db"
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 	"github.com/dmitry-novozhilov/simple-backuper/storage"
 )
@@ -42,6 +43,7 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 	if prog == nil {
 		prog = newProgress()
 	}
+	ctx = prog.enablePause(ctx, opts.TUI)
 	// The display counts the time from here and names the storage once
 	// the config is read; begin adds the backup.
 	start := view{started: time.Now()}
@@ -61,6 +63,7 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 	start.storage = s.cfg.Storage
 	prog.set(start)
 	s.phase = prog.setPhase
+	s.uploadPhase = prog.uploadPhase
 	flock, err := s.lockLocal()
 	if err != nil {
 		return err
@@ -182,6 +185,11 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 		return b.keepUnsaved(fmt.Errorf("upload the database: %w", err))
 	}
 	closed = true
+	// The storage now holds the finished backup. Never replace prepared
+	// statistics with data from a run whose database upload did not land.
+	if err := s.updateStatistics(ctx, d); err != nil {
+		env.errorf("save prepared statistics: %v\n", err)
+	}
 	b.emptyTrash(ctx)
 	if err := d.Close(); err != nil {
 		return err
@@ -193,10 +201,16 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 	if err := s.pruneDumps(ctx, b.n); err != nil {
 		env.errorf("delete old database dumps: %v\n", err)
 	}
+	// The final dump replaces the run's checkpoints. Account for it in
+	// both the report and the reader's final sample.
+	b.space.used += size - b.checkpointSize
+	if env.Progress != nil {
+		b.publish(true)
+	}
 	disp.stop()
 	b.report(size)
 	if b.stats.failed > 0 {
-		return fmt.Errorf("%d files failed, listed above", b.stats.failed)
+		return fmt.Errorf(i18n.T("%d files failed, listed above"), b.stats.failed)
 	}
 	return nil
 }
@@ -317,6 +331,9 @@ func (b *backup) reconcile(ctx context.Context) error {
 	}
 	var lost [][32]byte
 	err = b.d.ForEachPart(func(p *db.Part) error {
+		if err := pausePoint(ctx); err != nil {
+			return err
+		}
 		if p.Packed() {
 			if lostPacks[p.Pack] {
 				lost = append(lost, p.ID)
@@ -386,9 +403,9 @@ func (b *backup) reconcile(ctx context.Context) error {
 // went wrong.
 func listPhase(objects int, want int64) string {
 	if want == 0 {
-		return fmt.Sprintf("listing the parts in the storage: %d objects", objects)
+		return fmt.Sprintf(i18n.T("listing the parts in the storage: %d objects"), objects)
 	}
-	return fmt.Sprintf("listing the parts in the storage: %d objects, %d%%", objects, min(int64(objects)*100/want, 100))
+	return fmt.Sprintf(i18n.T("listing the parts in the storage: %d objects, %d%%"), objects, min(int64(objects)*100/want, 100))
 }
 
 // listWorkers is how many prefixes of parts are listed at once. A server
@@ -429,6 +446,9 @@ func listParts(ctx context.Context, st storage.Backend, done func(objects int)) 
 		}()
 	}
 	for _, prefix := range meta.PartListPrefixes() {
+		if pausePoint(ctx) != nil {
+			break
+		}
 		select {
 		case prefixes <- prefix:
 		case <-ctx.Done():
@@ -492,7 +512,7 @@ func (b *backup) ensureFile(parentID int64, name string, priority int) (int64, e
 // the file system are reported and walked past; the returned error is
 // fatal.
 func (b *backup) visit(ctx context.Context, path string, parentID int64) error {
-	if err := ctx.Err(); err != nil {
+	if err := pausePoint(ctx); err != nil {
 		return err
 	}
 	priority := b.cfg.Priority(path)
@@ -745,6 +765,5 @@ func (b *backup) report(dumpSize int64) {
 	if s.checkpoints > 0 {
 		b.env.printf("Saved the progress %d times during the run\n", s.checkpoints)
 	}
-	used := b.space.used + dumpSize - b.checkpointSize
-	b.env.printf("Storage: %s used, database %s is %s\n", fmtSize(used), meta.DBName(b.n), fmtSize(dumpSize))
+	b.env.printf("Storage: %s used, database %s is %s\n", fmtSize(b.space.used), meta.DBName(b.n), fmtSize(dumpSize))
 }

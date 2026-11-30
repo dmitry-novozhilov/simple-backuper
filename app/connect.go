@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/dmitry-novozhilov/simple-backuper/config"
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 )
 
 // Connect joins this host to an existing storage: reads meta, derives the
@@ -16,7 +17,7 @@ func Connect(ctx context.Context, env *Env) error {
 		return err
 	}
 	if cfg.HasKeys {
-		return fmt.Errorf("config %s already holds keys: remove enc_pub, sign_seed and hk to connect to another storage", cfg.Path)
+		return fmt.Errorf(i18n.T("config %s already holds keys: remove enc_pub, sign_seed and hk to connect to another storage"), cfg.Path)
 	}
 	s, err := newSession(ctx, env)
 	if err != nil {

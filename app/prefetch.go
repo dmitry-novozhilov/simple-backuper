@@ -287,6 +287,9 @@ func (p *prefetch) readFile(pf *pfile, rd *cdc.Reader) error {
 	rd.Reset(f)
 	sig := ""
 	for p.room(pf) {
+		if err := pausePoint(p.ctx); err != nil {
+			return err
+		}
 		frame, err := rd.Next()
 		if err == io.EOF {
 			return nil

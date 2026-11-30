@@ -53,7 +53,7 @@ func (c *checker) compareDisk(ctx context.Context, d *db.DB, b db.Backup) error 
 	}
 	unreadable := map[string]bool{}
 	walk := func(path string, entry fs.DirEntry, err error) error {
-		if cancel := ctx.Err(); cancel != nil {
+		if cancel := pausePoint(ctx); cancel != nil {
 			return cancel
 		}
 		delete(todo, path) // an explicit root already reached from another root
@@ -96,7 +96,7 @@ func (c *checker) compareDisk(ctx context.Context, d *db.DB, b db.Backup) error 
 		if err == nil {
 			diff, err = c.diskDifference(ctx, d, rd, v, path, info)
 		}
-		if cancel := ctx.Err(); cancel != nil {
+		if cancel := pausePoint(ctx); cancel != nil {
 			return cancel
 		}
 		if err != nil {
@@ -118,7 +118,7 @@ func (c *checker) compareDisk(ctx context.Context, d *db.DB, b db.Backup) error 
 		}
 	}
 	for _, path := range slices.Sorted(maps.Keys(want)) {
-		if err := ctx.Err(); err != nil {
+		if err := pausePoint(ctx); err != nil {
 			return err
 		}
 		if !underUnreadable(path, unreadable) {
@@ -297,7 +297,7 @@ func (c *checker) diskSnapshot(ctx context.Context, d *db.DB, n int64) (map[stri
 	}
 	want := make(map[string]*db.Version, len(versions))
 	for i := range versions {
-		if err := ctx.Err(); err != nil {
+		if err := pausePoint(ctx); err != nil {
 			return nil, err
 		}
 		v := &versions[i]
@@ -384,7 +384,7 @@ func (c *checker) diskFileMatches(ctx context.Context, rd *cdc.Reader, path stri
 	}
 	rd.Reset(f)
 	for _, want := range frames {
-		if err := ctx.Err(); err != nil {
+		if err := pausePoint(ctx); err != nil {
 			return false, err
 		}
 		frame, err := rd.Next()
@@ -395,7 +395,7 @@ func (c *checker) diskFileMatches(ctx context.Context, rd *cdc.Reader, path stri
 			return false, err
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := pausePoint(ctx); err != nil {
 		return false, err
 	}
 	if _, err := rd.Next(); err != io.EOF {

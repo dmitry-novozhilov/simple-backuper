@@ -1,0 +1,90 @@
+{
+  "Age (days)": {
+    "es": "Antigüedad (días)",
+    "ru": "Возраст (дни)"
+  },
+  "02.01": {
+    "es": "02/01",
+    "ru": "02.01"
+  },
+  "2006-01-02 15:04": {
+    "es": "02/01/2006, 15:04",
+    "ru": "02.01.2006, 15:04"
+  },
+  "2006-01-02 15:04 MST": {
+    "es": "02/01/2006, 15:04 MST",
+    "ru": "02.01.2006, 15:04 MST"
+  },
+  "Backup %s": {
+    "es": "Copia %s",
+    "ru": "Копия %s"
+  },
+  "Cannot load statistics.": {
+    "es": "No se pueden cargar las estadísticas.",
+    "ru": "Не удалось загрузить статистику."
+  },
+  "Compression": {
+    "es": "Compresión",
+    "ru": "Сжатие"
+  },
+  "Compression details": {
+    "es": "Detalles de compresión",
+    "ru": "Подробности сжатия"
+  },
+  "Compression statistics require the storage keys.": {
+    "es": "Las estadísticas de compresión requieren las claves del almacenamiento.",
+    "ru": "Для статистики сжатия нужны ключи хранилища."
+  },
+  "Compression summary": {
+    "es": "Resumen de compresión",
+    "ru": "Сводка сжатия"
+  },
+  "Data compression": {
+    "es": "Compresión de datos",
+    "ru": "Сжатие данных"
+  },
+  "Each regular-file path is counted once. Age is measured from the first backup of its oldest retained version.": {
+    "es": "Cada ruta de archivo normal se cuenta una vez. La antigüedad se mide desde la primera copia de su versión conservada más antigua.",
+    "ru": "Каждый путь обычного файла учитывается один раз. Возраст отсчитывается от первой копии его старейшей сохранённой версии."
+  },
+  "Loading statistics…": {
+    "es": "Cargando estadísticas…",
+    "ru": "Загрузка статистики…"
+  },
+  "Refresh": {
+    "es": "Actualizar",
+    "ru": "Обновить"
+  },
+  "Report scope": {
+    "es": "Alcance del informe",
+    "ru": "Область отчёта"
+  },
+  "Snapshot as of %s": {
+    "es": "Estado al %s",
+    "ru": "Состояние на %s"
+  },
+  "Statistics": {
+    "es": "Estadísticas",
+    "ru": "Статистика"
+  },
+  "Statistics loading stopped.": {
+    "es": "Se detuvo la carga de estadísticas.",
+    "ru": "Загрузка статистики остановлена."
+  },
+  "Statistics ready.": {
+    "es": "Estadísticas listas.",
+    "ru": "Статистика готова."
+  },
+  "Storage statistics by file extension.": {
+    "es": "Estadísticas del almacenamiento por extensión de archivo.",
+    "ru": "Статистика хранилища по расширениям файлов."
+  },
+  "This report uses the newest retained file versions. Savings compare compressed payloads with original data and exclude frame overhead. For new data from one run, open that backup’s result.": {
+    "es": "El informe usa las últimas versiones conservadas de los archivos. El ahorro compara los datos comprimidos con los originales, sin contar la sobrecarga de las tramas. Para ver los datos nuevos de una ejecución, abra el resultado de esa copia.",
+    "ru": "Отчёт учитывает последние сохранённые версии файлов. Экономия сравнивает сжатые и исходные данные без служебных данных фреймов. Статистику по новым данным отдельного запуска смотрите в результате копирования."
+  },
+  "save prepared statistics: %v\n": {
+    "es": "guardar las estadísticas preparadas: %v\n",
+    "ru": "сохранить подготовленную статистику: %v\n"
+  }
+}

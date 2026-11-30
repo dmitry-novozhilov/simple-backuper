@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -320,26 +321,40 @@ func TestUploadsGauge(t *testing.T) {
 		}
 		return nil
 	}}
-	prog := newProgress()
+	env := bs.env(bs.cfg)
+	env.Stderr, env.Progress = &bs.errs, new(ProgressReader)
+	env.wrap = func(b storage.Backend) storage.Backend {
+		st.Backend = b
+		return st
+	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := bs.backupThrough(st, BackupOptions{prog: prog})
-		done <- err
+		done <- Backup(context.Background(), env, BackupOptions{Name: "gauge"})
 	}()
-	<-started
-	if u := prog.read(time.Now()).up; !u.known || u.max != 2 || u.budget != uploadBytes || u.parts != 1 || u.bytes < 100<<10 || !u.counts {
-		t.Errorf("while a part goes up: %+v", u)
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("backup ended before uploading the part: %v", err)
 	}
+	live, attached := env.Progress.Snapshot()
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatalf("backup: %v\n%s", err, bs.errs.String())
 	}
-	s := prog.read(time.Now())
-	if u := s.up; u.parts != 0 || u.bytes != 0 || u.sent < 100<<10 {
-		t.Errorf("after the backup: %+v", u)
+	if !attached || live.Backup == nil || live.Backup.Number != 1 || live.Backup.Name != "gauge" {
+		t.Fatalf("no live backup: %+v", live)
 	}
-	if s.v.upWaiting != 0 || s.v.upEarlier != 0 {
-		t.Errorf("after the backup: %d versions waiting, %d parts of earlier files", s.v.upWaiting, s.v.upEarlier)
+	if u := live.Backup.Uploads; !u.Known || u.Max != 2 || u.Budget != uploadBytes || u.Parts != 1 || u.Bytes < 100<<10 || !u.CountsSent {
+		t.Errorf("while a part goes up: %+v", u)
+	}
+	s, ok := env.Progress.Snapshot()
+	if !ok || s.Backup == nil || s.Items != 2 || s.Bytes != 100<<10 || !slices.ContainsFunc(s.Events, func(e ProgressEvent) bool {
+		return e.Kind == "stored" && filepath.Base(e.Path) == "a.bin"
+	}) {
+		t.Fatalf("final backup progress: %+v", s)
+	}
+	if u := s.Backup.Uploads; u.Parts != 0 || u.Bytes != 0 || u.Sent < 100<<10 || u.Waiting != 0 || u.Earlier != 0 {
+		t.Errorf("after the backup: %+v", u)
 	}
 }
 

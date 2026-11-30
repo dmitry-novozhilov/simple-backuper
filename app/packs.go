@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/dmitry-novozhilov/simple-backuper/db"
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 	"github.com/dmitry-novozhilov/simple-backuper/meta"
 	"github.com/dmitry-novozhilov/simple-backuper/storage"
 )
@@ -69,12 +70,12 @@ func (b *backup) emptyTrash(ctx context.Context) {
 					mu.Unlock()
 				}
 				if n := done.Add(1); n%100 == 0 || int(n) == len(b.trash) {
-					b.prog.setPhase(fmt.Sprintf("deleting objects whose parts moved elsewhere: %d of %d", n, len(b.trash)))
+					b.prog.setPhase(fmt.Sprintf(i18n.T("deleting objects whose parts moved elsewhere: %d of %d"), n, len(b.trash)))
 				}
 			}
 		}()
 	}
-	b.prog.setPhase(fmt.Sprintf("deleting objects whose parts moved elsewhere: 0 of %d", len(b.trash)))
+	b.prog.setPhase(fmt.Sprintf(i18n.T("deleting objects whose parts moved elsewhere: %d of %d"), 0, len(b.trash)))
 	for _, name := range b.trash {
 		names <- name
 	}

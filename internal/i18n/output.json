@@ -1,0 +1,246 @@
+{
+  "    by its extension with its signature, then by its signature, then by its extension\n": {
+    "ru": "    по расширению и сигнатуре, затем по сигнатуре и наконец по расширению\n",
+    "es": "    por extensión y firma, después por firma y por último por extensión\n"
+  },
+  "    under %s measured a class is compressed at best, which measures it, and a file is judged first\n": {
+    "ru": "    при объёме измерений менее %s используется максимальное сжатие для сбора статистики; файл оценивается сначала\n",
+    "es": "    si se han medido menos de %s, se aplica compresión máxima para obtener datos; cada archivo se evalúa primero\n"
+  },
+  "  ... and %d more\n": {
+    "ru": "  … и ещё %d\n",
+    "es": "  … y %d más\n"
+  },
+  "%s %s of backup %d %q to %s: %d files, %d directories, %d symlinks; %s to write, %d files unchanged, %d incomplete, %d failed\n": {
+    "ru": "%s %s из копии %d %q в %s: файлов — %d, каталогов — %d, ссылок — %d; к записи %s, без изменений — %d, неполных — %d, с ошибкой — %d\n",
+    "es": "%s %s de la copia %d %q en %s: %d archivos, %d directorios, %d enlaces simbólicos; %s por escribir, %d sin cambios, %d incompletos, %d fallidos\n"
+  },
+  "%s: incomplete, part %x is missing from the storage\n": {
+    "ru": "%s: файл неполный, в хранилище отсутствует часть %x\n",
+    "es": "%s: archivo incompleto, falta la parte %x en el repositorio\n"
+  },
+  "(N others): extensions under %s each\n": {
+    "ru": "(прочих: N): расширения с объёмом менее %s каждое\n",
+    "es": "(otras: N): extensiones con menos de %s cada una\n"
+  },
+  "Backup %d %q: %d files, %d directories, %d symlinks; %d new versions, %d unchanged, %d failed, %d skipped\n": {
+    "ru": "Копия %d %q: файлов — %d, каталогов — %d, ссылок — %d; новых версий — %d, без изменений — %d, с ошибкой — %d, пропущено — %d\n",
+    "es": "Copia %d %q: %d archivos, %d directorios, %d enlaces simbólicos; %d versiones nuevas, %d sin cambios, %d fallidos, %d omitidos\n"
+  },
+  "Connected to %s, the keys are in %s.\n": {
+    "ru": "Хранилище %s подключено, ключи записаны в %s.\n",
+    "es": "Conexión a %s establecida; las claves están en %s.\n"
+  },
+  "Continued after an interruption: %d paths were already done\n": {
+    "ru": "Работа продолжена после прерывания; уже обработано путей: %d\n",
+    "es": "Se ha reanudado la copia; ya se habían procesado %d rutas\n"
+  },
+  "Continuing backup %d %q, started at %s and interrupted\n": {
+    "ru": "Продолжается прерванная копия %d %q, начатая %s\n",
+    "es": "Se reanuda la copia interrumpida %d %q, iniciada el %s\n"
+  },
+  "Created the bucket of %s\n": {
+    "ru": "Создан бакет для %s\n",
+    "es": "Se ha creado el bucket de %s\n"
+  },
+  "Database %s from the local copy\n": {
+    "ru": "База %s загружена из локальной копии\n",
+    "es": "Base de datos %s cargada desde la copia local\n"
+  },
+  "Database from the local copy that an earlier backup could not upload\n": {
+    "ru": "Используется локальная база, не отправленная при предыдущем копировании\n",
+    "es": "Se usa la base de datos local que no se pudo subir en una copia anterior\n"
+  },
+  "Deleted for space: %d versions, %s\n": {
+    "ru": "Для освобождения места удалено версий: %d, объём: %s\n",
+    "es": "Para liberar espacio se eliminaron %d versiones, %s\n"
+  },
+  "Deriving the keys from the password: a few seconds and %d MiB of memory...\n": {
+    "ru": "Вычисляем ключи из пароля. Это займёт несколько секунд и потребует %d МиБ памяти…\n",
+    "es": "Derivando las claves de la contraseña. Se necesitan unos segundos y %d MiB de memoria…\n"
+  },
+  "Disk differences with unclear timing: %d\n": {
+    "ru": "Расхождения с диском, время которых неизвестно: %d\n",
+    "es": "Diferencias en disco de fecha incierta: %d\n"
+  },
+  "Downloading %s, %s\n": {
+    "ru": "Скачивание %s, %s\n",
+    "es": "Descargando %s, %s\n"
+  },
+  "Dropped %d parts no version needs, %s\n": {
+    "ru": "Удалено ненужных частей: %d, объём: %s\n",
+    "es": "Se eliminaron %d partes que ninguna versión necesita, %s\n"
+  },
+  "Every other host of this storage must remove enc_pub, sign_seed and hk from its config and run connect with the new password.\n": {
+    "ru": "На остальных узлах этого хранилища удалите enc_pub, sign_seed и hk из конфигурации и выполните connect с новым паролем.\n",
+    "es": "En los demás equipos que usan este repositorio, elimine enc_pub, sign_seed y hk de la configuración y ejecute connect con la nueva contraseña.\n"
+  },
+  "Likely changes after backup: %d\n": {
+    "ru": "Вероятные изменения после копирования: %d\n",
+    "es": "Cambios probablemente posteriores a la copia: %d\n"
+  },
+  "Likely changes during backup: %d\n": {
+    "ru": "Вероятные изменения во время копирования: %d\n",
+    "es": "Cambios probablemente ocurridos durante la copia: %d\n"
+  },
+  "New data: %s stored as %s, %.2fx: %s as is without trying, %s compressed to %s\n": {
+    "ru": "Новые данные: %s сохранено как %s, %.2fx; без попытки сжатия — %s, сжато %s до %s\n",
+    "es": "Datos nuevos: %s almacenados en %s, %.2fx; %s sin intentar comprimir, %s comprimidos en %s\n"
+  },
+  "No compression statistics yet: backups gather them\n": {
+    "ru": "Статистики сжатия пока нет: она собирается при резервном копировании\n",
+    "es": "Aún no hay estadísticas de compresión; se recogen durante las copias\n"
+  },
+  "No problems found\n": {
+    "ru": "Проблем не обнаружено\n",
+    "es": "No se encontraron problemas\n"
+  },
+  "Owners are not set: not running as root\n": {
+    "ru": "Владельцы не установлены: программа запущена не от root\n",
+    "es": "No se asignaron los propietarios: el proceso no se ejecuta como root\n"
+  },
+  "Priorities from the config changed for %d paths\n": {
+    "ru": "Изменились приоритеты из конфигурации для путей: %d\n",
+    "es": "Las prioridades de la configuración cambiaron para %d rutas\n"
+  },
+  "Read %s; uploaded %s in %d parts; reused %s in %d parts; %d splits\n": {
+    "ru": "Прочитано %s; отправлено %s (%d частей); использовано повторно %s (%d частей); разделений: %d\n",
+    "es": "Leídos %s; subidos %s en %d partes; reutilizados %s en %d partes; %d divisiones\n"
+  },
+  "Reconciled with the storage: %d stray objects deleted, %d versions lost their parts\n": {
+    "ru": "После сверки с хранилищем удалено лишних объектов: %d; потеряли части версий: %d\n",
+    "es": "Tras verificar el repositorio se eliminaron %d objetos sobrantes; %d versiones perdieron partes\n"
+  },
+  "Replica %s: %d of %d groups, %d parts, %d of them small in %d packs, %s; copied %d parts and %d packs, %s; deleted %d parts, %d packs and %d old dumps\n": {
+    "ru": "Реплика %s: групп %d из %d, частей %d, в том числе мелких %d в %d пакетах, %s; скопировано частей %d и пакетов %d, %s; удалено частей %d, пакетов %d и старых снимков базы %d\n",
+    "es": "Réplica %s: %d de %d grupos, %d partes, de ellas %d pequeñas en %d paquetes, %s; se copiaron %d partes y %d paquetes, %s; se eliminaron %d partes, %d paquetes y %d volcados antiguos\n"
+  },
+  "Saved the progress %d times during the run\n": {
+    "ru": "За время работы прогресс сохранён %d раз\n",
+    "es": "Durante la ejecución se guardó el progreso %d veces\n"
+  },
+  "Small parts went up in %d packs\n": {
+    "ru": "Мелкие части отправлены в пакетах: %d\n",
+    "es": "Las partes pequeñas se subieron en %d paquetes\n"
+  },
+  "Storage %s is initialized, the keys are in %s.\n": {
+    "ru": "Хранилище %s создано, ключи записаны в %s.\n",
+    "es": "Repositorio %s inicializado; las claves están en %s.\n"
+  },
+  "Storage %s is sealed to the new password, the keys are in %s.\n": {
+    "ru": "Пароль хранилища %s изменён, ключи записаны в %s.\n",
+    "es": "Se ha cambiado la contraseña del repositorio %s; las claves están en %s.\n"
+  },
+  "Storage: %s used, database %s is %s\n": {
+    "ru": "Хранилище: занято %s, база %s занимает %s\n",
+    "es": "Repositorio: %s usados; la base de datos %s ocupa %s\n"
+  },
+  "The backup walks a live tree; timestamps do not tell when each path was scanned.\n": {
+    "ru": "Во время копирования файлы могут меняться; по временным меткам нельзя определить, когда был прочитан каждый путь.\n",
+    "es": "Los archivos pueden cambiar durante la copia; las marcas de tiempo no indican cuándo se examinó cada ruta.\n"
+  },
+  "The database was already sealed to the new password: a rekey cut short is finished\n": {
+    "ru": "База уже защищена новым паролем: прерванная смена пароля завершена\n",
+    "es": "La base de datos ya estaba protegida con la nueva contraseña; se completó el cambio interrumpido\n"
+  },
+  "The limit of %s leaves out %d groups\n": {
+    "ru": "Из-за ограничения %s не поместилось групп: %d\n",
+    "es": "Con el límite de %s quedan fuera %d grupos\n"
+  },
+  "The password is the only way to read the backups: nothing in the storage or on this host recovers it.\n": {
+    "ru": "Только пароль позволяет читать резервные копии. Ни в хранилище, ни на этом компьютере нет данных для его восстановления.\n",
+    "es": "La contraseña es la única forma de leer las copias. Ni el repositorio ni este equipo permiten recuperarla.\n"
+  },
+  "delete %s, which the old keys signed: %v\n": {
+    "ru": "Не удалось удалить %s, подписанный прежними ключами: %v\n",
+    "es": "No se pudo eliminar %s, firmado con las claves anteriores: %v\n"
+  },
+  "delete old database dumps: %v\n": {
+    "ru": "Не удалось удалить старые снимки базы: %v\n",
+    "es": "No se pudieron eliminar los volcados antiguos de la base de datos: %v\n"
+  },
+  "deleting %s: not a part name\n": {
+    "ru": "Удаление %s: имя не соответствует формату имени части\n",
+    "es": "Eliminando %s: no es un nombre de parte\n"
+  },
+  "dropping %s: the database an earlier backup could not upload, made for another storage or password\n": {
+    "ru": "Удаляется %s: это не отправленная ранее база от другого хранилища или пароля\n",
+    "es": "Se descarta %s: la base no subida anteriormente corresponde a otro repositorio o contraseña\n"
+  },
+  "dropping the database an earlier backup could not upload: %v; using the storage's instead\n": {
+    "ru": "Не отправленная ранее база отброшена: %v; будет использована база из хранилища\n",
+    "es": "Se descarta la base no subida anteriormente: %v; se usará la del repositorio\n"
+  },
+  "files rule %q matches nothing\n": {
+    "ru": "Правилу files %q не соответствует ни один путь\n",
+    "es": "Ninguna ruta coincide con la regla %q de files\n"
+  },
+  "ignoring the stale lock of host %q since %s\n": {
+    "ru": "Устаревшая блокировка узла %q от %s проигнорирована\n",
+    "es": "Se ignora el bloqueo caducado del equipo %q desde %s\n"
+  },
+  "interrupted: saving the progress; interrupt again to quit at once\n": {
+    "ru": "Операция прервана: сохраняется прогресс. Прервите ещё раз для немедленного выхода\n",
+    "es": "Operación interrumpida: guardando el progreso. Vuelva a interrumpir para salir de inmediato\n"
+  },
+  "keep a local copy of the database: %v\n": {
+    "ru": "Не удалось сохранить локальную копию базы: %v\n",
+    "es": "No se pudo conservar una copia local de la base de datos: %v\n"
+  },
+  "keep the compression statistics: %v\n": {
+    "ru": "Не удалось сохранить статистику сжатия: %v\n",
+    "es": "No se pudieron guardar las estadísticas de compresión: %v\n"
+  },
+  "keep the database that could not be uploaded: %v\n": {
+    "ru": "Не удалось сохранить базу после ошибки отправки: %v\n",
+    "es": "No se pudo conservar la base de datos tras el fallo de subida: %v\n"
+  },
+  "list the dumps the old keys signed: %v\n": {
+    "ru": "Не удалось получить список снимков базы, подписанных прежними ключами: %v\n",
+    "es": "No se pudieron listar los volcados firmados con las claves anteriores: %v\n"
+  },
+  "local copy of the database: %v; downloading instead\n": {
+    "ru": "Не удалось использовать локальную копию базы: %v; база будет скачана\n",
+    "es": "No se pudo usar la copia local de la base: %v; se descargará del repositorio\n"
+  },
+  "measured, decision: what the backups compressed of the extension, and what they do with it by the extension alone;\n": {
+    "ru": "Столбцы «измерено» и «решение»: объём данных расширения, обработанных при копировании, и способ сжатия по одному расширению;\n",
+    "es": "Las columnas «medido» y «decisión» indican el volumen comprimido por extensión y el tratamiento según la extensión por sí sola;\n"
+  },
+  "part %x is missing from the storage: deleting %d versions\n": {
+    "ru": "В хранилище отсутствует часть %x; удаляется версий: %d\n",
+    "es": "Falta la parte %x en el repositorio; se eliminan %d versiones\n"
+  },
+  "ratio: frame bodies to plaintext, without the %d bytes of header and tag of each frame; 1.000 is stored as is\n": {
+    "ru": "Отношение: объём тел кадров к исходному объёму, без %d байт заголовка и тега каждого кадра; 1.000 означает хранение без сжатия\n",
+    "es": "Proporción: tamaño de los cuerpos de trama respecto al original, sin los %d bytes de cabecera y etiqueta de cada trama; 1.000 significa sin compresión\n"
+  },
+  "remember where the sample stopped: %v\n": {
+    "ru": "Не удалось запомнить место остановки выборочной проверки: %v\n",
+    "es": "No se pudo guardar el punto donde terminó el muestreo: %v\n"
+  },
+  "remove %s: %v\n": {
+    "ru": "Не удалось удалить %s: %v\n",
+    "es": "No se pudo eliminar %s: %v\n"
+  },
+  "signature: %s, or the first 4 bytes of a file in hex; the statistics also hold %d pairs of extension and signature\n": {
+    "ru": "Сигнатура: %s или первые четыре байта файла в hex; в статистике также хранится пар расширение–сигнатура: %d\n",
+    "es": "Firma: %s o los cuatro primeros bytes del archivo en hexadecimal; las estadísticas también contienen %d pares de extensión y firma\n"
+  },
+  "taking over the lock a stopped run of this host left at %s\n": {
+    "ru": "Используется блокировка, оставленная этим узлом при остановке в %s\n",
+    "es": "Se asume el bloqueo dejado en %s por una ejecución interrumpida de este equipo\n"
+  },
+  "the compression statistics are not used, they are gathered anew: %v\n": {
+    "ru": "Статистика сжатия будет собрана заново: %v\n",
+    "es": "Se volverán a recoger las estadísticas de compresión: %v\n"
+  },
+  "the compression statistics do not read: %v\n": {
+    "ru": "Не удалось прочитать статистику сжатия: %v\n",
+    "es": "No se pudieron leer las estadísticas de compresión: %v\n"
+  },
+  "the name %q is not used: the backup continued keeps its own\n": {
+    "ru": "Имя %q не использовано: при продолжении копия сохраняет исходное имя\n",
+    "es": "No se usa el nombre %q: la copia reanudada conserva su nombre original\n"
+  }
+}

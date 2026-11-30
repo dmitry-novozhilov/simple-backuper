@@ -129,15 +129,18 @@ type scanView struct {
 
 // progress is shared by the backup goroutine, the scan and the display.
 type progress struct {
-	mu       sync.Mutex
-	v        view
-	phase    string       // what happens outside the walk, "" during it
-	onPhase  func(string) // tests: hears every phase
-	stopping bool
-	events   []event
-	uploads  *uploadGauge // nil until the walk is about to start
-	task     *taskView    // a command other than backup, nil for a backup
-	upkeep   upkeepView
+	pause                 *PauseController
+	mu                    sync.Mutex
+	v                     view
+	phaseBytes            bool
+	phaseDone, phaseTotal int64
+	phase                 string       // what happens outside the walk, "" during it
+	onPhase               func(string) // tests: hears every phase
+	stopping              bool
+	events                []event
+	uploads               *uploadGauge // nil until the walk is about to start
+	task                  *taskView    // a command other than backup, nil for a backup
+	upkeep                upkeepView
 
 	scanItems, scanBytes, scanToRead atomic.Int64
 	scanToReadFiles                  atomic.Int64
@@ -151,6 +154,13 @@ type upkeepView struct {
 	stage, stages int
 	done, total   int
 	unit          string
+}
+
+func (u upkeepView) fraction() float64 {
+	if u.unit == "" || u.total <= 0 {
+		return 0
+	}
+	return min(1, float64(u.done)/float64(u.total))
 }
 
 func newProgress() *progress { return &progress{} }
@@ -168,10 +178,19 @@ func (p *progress) setPhase(phase string) {
 }
 
 func (p *progress) setPhaseLocked(phase string) {
+	p.phaseBytes = false
+	p.phaseDone, p.phaseTotal = 0, 0
 	p.phase = phase
 	if p.onPhase != nil {
 		p.onPhase(phase)
 	}
+}
+
+func (p *progress) countedPhase(phase string, done, total int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.setPhaseLocked(phase)
+	p.phaseDone, p.phaseTotal = int64(done), int64(total)
 }
 
 func (p *progress) upkeepStage(deadline time.Time, stage, stages int, phase string) {
@@ -231,7 +250,10 @@ func (p *progress) event(kind eventKind, path, text string) {
 func (p *progress) read(now time.Time) screen {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	s := screen{v: p.v, task: cloneTask(p.task), upkeep: p.upkeep, phase: p.phase, stopping: p.stopping, events: slices.Clone(p.events), now: now}
+	s := screen{v: p.v, task: cloneTask(p.task), upkeep: p.upkeep, phase: p.phase, phaseBytes: p.phaseBytes, phaseDone: p.phaseDone, phaseTotal: p.phaseTotal, stopping: p.stopping, events: slices.Clone(p.events), now: now}
+	if p.pause != nil {
+		s.canPause, s.paused = true, p.pause.signal() != nil
+	}
 	s.v.exts = maps.Clone(p.v.exts)
 	s.scan = scanView{p.scanItems.Load(), p.scanBytes.Load(), p.scanToRead.Load(), p.scanToReadFiles.Load(), p.scanDone.Load()}
 	if g := p.uploads; g != nil {
@@ -469,7 +491,7 @@ func scan(ctx context.Context, cfg *config.Config, roots []string, cutoff time.T
 	visited := map[string]bool{}
 	var walk func(path string)
 	walk = func(path string) {
-		if ctx.Err() != nil || cfg.Priority(path) == 0 {
+		if pausePoint(ctx) != nil || cfg.Priority(path) == 0 {
 			return
 		}
 		info, err := os.Lstat(path)
@@ -508,4 +530,11 @@ func scan(ctx context.Context, cfg *config.Config, roots []string, cutoff time.T
 		walk(root)
 	}
 	p.scanDone.Store(ctx.Err() == nil)
+}
+
+func (p *progress) uploadPhase(text string, done, total int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.setPhaseLocked(text)
+	p.phaseBytes, p.phaseDone, p.phaseTotal = true, done, total
 }

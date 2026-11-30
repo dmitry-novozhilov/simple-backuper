@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 )
 
 // review lets the user inspect a completed report before leaving the
@@ -80,6 +82,6 @@ func (p *reportPager) draw(w, h int) []tline {
 		rs := []rune(p.lines[p.top+i])
 		lines[i] = tline{{plain, string(rs[min(p.left, len(rs)):min(p.left+w, len(rs))])}}
 	}
-	lines[h-1] = tline{{dim, fmt.Sprintf("q: close · j/k: scroll · space/b: page · h/l: pan · line %d/%d", p.top+1, len(p.lines))}}
+	lines[h-1] = tline{{dim, fmt.Sprintf(i18n.T("q: close · j/k: scroll · space/b: page · h/l: pan · line %d/%d"), p.top+1, len(p.lines))}}
 	return lines
 }

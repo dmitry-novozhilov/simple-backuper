@@ -1,0 +1,138 @@
+{
+  "empty password": {
+    "ru": "пароль не может быть пустым",
+    "es": "la contraseña no puede estar vacía"
+  },
+  "read password: %w": {
+    "ru": "не удалось прочитать пароль: %w",
+    "es": "no se pudo leer la contraseña: %w"
+  },
+  "the passwords differ": {
+    "ru": "пароли не совпадают",
+    "es": "las contraseñas no coinciden"
+  },
+  "the new passwords differ": {
+    "ru": "новые пароли не совпадают",
+    "es": "las contraseñas nuevas no coinciden"
+  },
+  "config %s already holds keys: remove enc_pub, sign_seed and hk to init another storage": {
+    "ru": "в конфигурации %s уже есть ключи: для создания другого хранилища удалите enc_pub, sign_seed и hk",
+    "es": "la configuración %s ya contiene claves: para crear otro repositorio, elimine enc_pub, sign_seed y hk"
+  },
+  "config %s already holds keys: remove enc_pub, sign_seed and hk to connect to another storage": {
+    "ru": "в конфигурации %s уже есть ключи: для подключения другого хранилища удалите enc_pub, sign_seed и hk",
+    "es": "la configuración %s ya contiene claves: para conectar otro repositorio, elimine enc_pub, sign_seed y hk"
+  },
+  "storage %s is not empty: %d objects, the first is %s; connect joins an existing storage": {
+    "ru": "хранилище %s не пусто: объектов — %d, первый — %s; для подключения используйте connect",
+    "es": "el repositorio %s no está vacío: contiene %d objetos, el primero es %s; use connect para conectarse"
+  },
+  "%w; meta is already in the storage, connect writes the keys again": {
+    "ru": "%w; файл meta уже в хранилище, запустите connect для записи ключей",
+    "es": "%w; el archivo meta ya está en el repositorio; ejecute connect para escribir las claves"
+  },
+  "wrong password, or %s was not written by the owner of this password: %w": {
+    "ru": "неверный пароль, либо %s записан не владельцем этого пароля: %w",
+    "es": "la contraseña es incorrecta o el propietario de esta contraseña no escribió %s: %w"
+  },
+  "storage %s has no %s: not initialized, or the wrong place": {
+    "ru": "в хранилище %s нет %s: оно не инициализировано или указан неверный путь",
+    "es": "el repositorio %s no contiene %s: no está inicializado o la ubicación es incorrecta"
+  },
+  "config %s has no keys: run init or connect first": {
+    "ru": "в конфигурации %s нет ключей: сначала выполните init или connect",
+    "es": "la configuración %s no contiene claves: ejecute primero init o connect"
+  },
+  "storage %s holds no backups": {
+    "ru": "в хранилище %s нет резервных копий",
+    "es": "el repositorio %s no contiene copias de seguridad"
+  },
+  "there are no backups yet": {
+    "ru": "пока нет резервных копий",
+    "es": "aún no hay copias de seguridad"
+  },
+  "no destination": {
+    "ru": "не указан путь назначения",
+    "es": "no se ha indicado un destino"
+  },
+  "path %q is not absolute": {
+    "ru": "путь %q должен быть абсолютным",
+    "es": "la ruta %q debe ser absoluta"
+  },
+  "nothing under %s is in backup %d": {
+    "ru": "ни один объект по пути %s не входит в копию %d",
+    "es": "la copia no contiene nada bajo %s (copia %d)"
+  },
+  "%d files incomplete, %d failed, listed above": {
+    "ru": "неполных файлов: %d, файлов с ошибкой: %d; см. список выше",
+    "es": "archivos incompletos: %d; fallidos: %d (véase la lista anterior)"
+  },
+  "interrupted while planning, before anything was written": {
+    "ru": "планирование прервано, ничего не записано",
+    "es": "se interrumpió la planificación; no se escribió nada"
+  },
+  "interrupted with %d of %d paths done; what is written stays": {
+    "ru": "операция прервана; обработано путей: %d из %d; записанные данные сохранены",
+    "es": "operación interrumpida tras procesar %d de %d rutas; se conservan los datos escritos"
+  },
+  "%d files failed, listed above": {
+    "ru": "ошибка при обработке файлов (%d); см. список выше",
+    "es": "no se pudieron procesar %d archivos (véase la lista anterior)"
+  },
+  "Restored": {
+    "ru": "Восстановлено:",
+    "es": "Restaurado:"
+  },
+  "Would restore": {
+    "ru": "Предпросмотр восстановления:",
+    "es": "Simulación de restauración:"
+  },
+  "directory exists": {
+    "ru": "каталог уже существует",
+    "es": "el directorio ya existe"
+  },
+  "directory created": {
+    "ru": "создание каталога",
+    "es": "creación del directorio"
+  },
+  "directory replaces a %s": {
+    "ru": "замена объекта (%s) каталогом",
+    "es": "se sustituye el objeto (%s) por un directorio"
+  },
+  "file of %s unchanged": {
+    "ru": "файл размером %s не изменён",
+    "es": "archivo de %s sin cambios"
+  },
+  "file of %s rewritten": {
+    "ru": "перезапись файла размером %s",
+    "es": "reescritura de un archivo de %s"
+  },
+  "file of %s written": {
+    "ru": "запись файла размером %s",
+    "es": "escritura de un archivo de %s"
+  },
+  "file of %s replaces a %s": {
+    "ru": "файл размером %s заменяет объект (%s)",
+    "es": "un archivo de %s sustituye al objeto (%s)"
+  },
+  "symlink -> %s exists": {
+    "ru": "ссылка → %s уже существует",
+    "es": "el enlace simbólico → %s ya existe"
+  },
+  "symlink -> %s replaces another symlink": {
+    "ru": "ссылка → %s заменяет другую ссылку",
+    "es": "el enlace simbólico → %s sustituye a otro enlace"
+  },
+  "symlink -> %s replaces a %s": {
+    "ru": "ссылка → %s заменяет объект (%s)",
+    "es": "el enlace simbólico → %s sustituye al objeto (%s)"
+  },
+  "symlink -> %s created": {
+    "ru": "создание ссылки → %s",
+    "es": "creación del enlace simbólico → %s"
+  },
+  "skipped: mode %o is not a file, a directory or a symlink": {
+    "ru": "пропущено: режим %o не соответствует файлу, каталогу или ссылке",
+    "es": "omitido: el modo %o no corresponde a un archivo, directorio ni enlace simbólico"
+  }
+}
