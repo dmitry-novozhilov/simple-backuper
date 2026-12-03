@@ -83,6 +83,18 @@
     "ru": "раздел files указан несколько раз",
     "es": "la sección files aparece más de una vez"
   },
+  "rule %q no longer exists": {
+    "ru": "правило %q больше не существует",
+    "es": "la regla %q ya no existe"
+  },
+  "rule %q is listed more than once": {
+    "ru": "правило %q указано несколько раз",
+    "es": "la regla %q aparece más de una vez"
+  },
+  "rule %q already exists": {
+    "ru": "правило %q уже существует",
+    "es": "la regla %q ya existe"
+  },
   "a higher-precedence pattern overrides the priority for %q": {
     "ru": "более приоритетный шаблон переопределяет приоритет для %q",
     "es": "un patrón con mayor precedencia anula la prioridad de %q"

@@ -88,6 +88,20 @@ func (e *FilesEditor) SetRule(pattern string, priority int) error {
 	return e.reload()
 }
 
+func (e *FilesEditor) EditRule(original, pattern string, priority int) error {
+	if err := config.ReplaceRule(e.cfg.Path, original, pattern, priority); err != nil {
+		return err
+	}
+	return e.reload()
+}
+
+func (e *FilesEditor) DeleteRule(pattern string) error {
+	if err := config.DeleteRule(e.cfg.Path, pattern); err != nil {
+		return err
+	}
+	return e.reload()
+}
+
 func (e *FilesEditor) reload() error {
 	cfg, err := config.Load(e.cfg.Path)
 	if err != nil {

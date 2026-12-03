@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -102,6 +103,7 @@ func TestLoadErrors(t *testing.T) {
 		{`{"storage": "/s", "files": {"/x": -1}}`, `priority -1 for "/x"`},
 		{`{"storage": "/s", "files": {"docs": 1}}`, `"docs" is not absolute`},
 		{`{"storage": "/s", "files": {"/d[": 1}}`, `pattern "/d["`},
+		{`{"storage": "/s", "files": {"/a/**/d[": 1}}`, `pattern "/a/**/d["`},
 		{`{"storage": "/s", "enc_pub": "AA=="}`, "1 of 3"},
 		{`{"storage": "/s", "enc_pub": "AA==", "sign_seed": "AA==", "hk": "AA=="}`, "enc_pub: 1 bytes, want 32"},
 		{`{"storage": "/s", "enc_pub": "!!", "sign_seed": "AA==", "hk": "AA=="}`, `enc_pub "!!"`},
@@ -114,6 +116,56 @@ func TestLoadErrors(t *testing.T) {
 	}
 	if _, err := Load(filepath.Join(t.TempDir(), "none")); err == nil || !strings.Contains(err.Error(), "none") {
 		t.Errorf("missing file: %v", err)
+	}
+}
+
+func TestRecursiveRoots(t *testing.T) {
+	path, home := write(t, `{
+		"storage": "/s",
+		"files": {
+			"~/a/**/**/myfile": 5,
+			"~/a/b/myfile": 10,
+			"~/a/**/absent": 1,
+			"~/a/**/neighbour": 0,
+			"~/other/**": 3
+		}
+	}`)
+	for _, rel := range []string{
+		"a/myfile", "a/b/myfile", "a/b/c/myfile", "a/b/c/neighbour",
+		"other/deep/file", "outside/folder/myfile",
+	} {
+		name := filepath.Join(home, rel)
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{"a/link": "outside", "a/b/loop": "a"} {
+		if err := os.Symlink(filepath.Join(home, target), filepath.Join(home, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, missing, err := c.Roots()
+	wantRoots := []string{
+		filepath.Join(home, "a/b/c/myfile"),
+		filepath.Join(home, "a/b/myfile"),
+		filepath.Join(home, "a/myfile"),
+		filepath.Join(home, "other"),
+	}
+	wantMissing := []string{filepath.Join(home, "a/**/absent")}
+	if err != nil || !reflect.DeepEqual(roots, wantRoots) || !reflect.DeepEqual(missing, wantMissing) {
+		t.Fatalf("Roots: %v, missing %v, %v; want %v, missing %v", roots, missing, err, wantRoots, wantMissing)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err := c.RootsContext(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("RootsContext with canceled context: %v", err)
 	}
 }
 

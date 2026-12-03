@@ -251,6 +251,18 @@
     "es": "No se pudo guardar la regla",
     "ru": "Не удалось сохранить правило"
   },
+  "Could not delete the rule": {
+    "es": "No se pudo eliminar la regla",
+    "ru": "Не удалось удалить правило"
+  },
+  "Delete rule": {
+    "es": "Eliminar regla",
+    "ru": "Удалить правило"
+  },
+  "Delete rule %q? Matching paths may get a different priority.": {
+    "es": "¿Eliminar la regla %q? Las rutas que coinciden pueden quedar con otra prioridad.",
+    "ru": "Удалить правило %q? Приоритет совпавших путей может измениться."
+  },
   "Counting matching files…": {
     "es": "Contando los archivos coincidentes…",
     "ru": "Подсчёт подходящих файлов…"
@@ -287,9 +299,9 @@
     "es": "Tiempo restante: ",
     "ru": "Осталось: "
   },
-  "Edit priority": {
-    "es": "Editar prioridad",
-    "ru": "Изменить число"
+  "Edit rule": {
+    "es": "Editar regla",
+    "ru": "Изменить правило"
   },
   "Effective priority": {
     "es": "Prioridad efectiva",
@@ -555,6 +567,10 @@
     "es": "Reglas",
     "ru": "Правила"
   },
+  "Rule deleted": {
+    "es": "Regla eliminada",
+    "ru": "Правило удалено"
+  },
   "Run %s": {
     "es": "Ejecutar %s",
     "ru": "Запустить %s"
@@ -567,9 +583,9 @@
     "es": "Ejecutando %s…",
     "ru": "Выполняется %s…"
   },
-  "Save priority": {
-    "es": "Guardar prioridad",
-    "ru": "Сохранить приоритет"
+  "Save rule": {
+    "es": "Guardar regla",
+    "ru": "Сохранить правило"
   },
   "Saved to the local configuration": {
     "es": "Se guardan de inmediato",

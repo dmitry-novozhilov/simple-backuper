@@ -24,7 +24,7 @@ import (
 // compareDisk walks what the current config would back up. Stored paths
 // not met in the walk are missing, even if their glob no longer expands.
 func (c *checker) compareDisk(ctx context.Context, d *db.DB, b db.Backup) error {
-	roots, missing, err := c.cfg.Roots()
+	roots, missing, err := c.cfg.RootsContext(ctx)
 	if err != nil {
 		return err
 	}

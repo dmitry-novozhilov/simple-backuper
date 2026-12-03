@@ -17,6 +17,7 @@ import (
 type priorityEditor struct {
 	form     *qt.QWidget
 	edit     *qt.QPushButton
+	remove   *qt.QPushButton
 	detail   *qt.QLabel
 	notice   *qt.QLabel
 	model    *app.FilesEditor
@@ -24,6 +25,7 @@ type priorityEditor struct {
 	pattern  *qt.QLineEdit
 	entries  map[string]*qt.QTreeWidgetItem
 	selected string // rule whose effective matches are highlighted
+	editing  string // original pattern of the rule being edited
 	timer    *qt.QTimer
 	cancel   context.CancelFunc
 	result   chan string
@@ -82,7 +84,7 @@ func priorityCard(title, hint string, tree *qt.QTreeWidget) (*qt.QFrame, *qt.QVB
 }
 
 func newPriorityEditor(page *commandScreen) *priorityEditor {
-	p := &priorityEditor{tree: qt.NewQTreeWidget2(), input: qt.NewQLineEdit2(), save: qt.NewQPushButton3(i18n.T("Save priority")), status: plainLabel(""), detail: plainLabel("")}
+	p := &priorityEditor{tree: qt.NewQTreeWidget2(), input: qt.NewQLineEdit2(), save: qt.NewQPushButton3(i18n.T("Save rule")), status: plainLabel(""), detail: plainLabel("")}
 	page.summary.SetProperty("objectName", qt.NewQVariant14("heading"))
 	page.summary.SetText(i18n.T("Rules"))
 	page.layout.SetContentsMargins(22, 34, 22, 24)
@@ -141,9 +143,11 @@ func newPriorityEditor(page *commandScreen) *priorityEditor {
 	page.layout.AddWidget2(split.QWidget, 1)
 	actions := qt.NewQHBoxLayout2()
 	add := qt.NewQPushButton3(i18n.T("+ Pattern"))
-	p.edit = qt.NewQPushButton3(i18n.T("Edit priority"))
+	p.edit = qt.NewQPushButton3(i18n.T("Edit rule"))
+	p.remove = qt.NewQPushButton3(i18n.T("Delete rule"))
 	actions.AddWidget(add.QWidget)
 	actions.AddWidget(p.edit.QWidget)
+	actions.AddWidget(p.remove.QWidget)
 	actions.AddStretch()
 	box.AddLayout(actions.QLayout)
 	p.form = qt.NewQWidget2()
@@ -153,23 +157,45 @@ func newPriorityEditor(page *commandScreen) *priorityEditor {
 	form.AddRow3(i18n.T("Priority"), p.input.QWidget)
 	p.pattern.SetAccessibleName(i18n.T("Pattern"))
 	p.input.SetAccessibleName(i18n.T("Priority"))
-	form.AddRowWithWidget(plainLabel(i18n.T("Priority 0 excludes matching paths.")).QWidget)
 	buttons := qt.NewQHBoxLayout2()
 	cancelButton := qt.NewQPushButton3(i18n.T("Cancel"))
 	buttons.AddWidget(p.save.QWidget)
 	buttons.AddWidget(cancelButton.QWidget)
-	buttons.AddStretch()
+	hint := headingLabel(i18n.T("Priority 0 excludes matching paths."))
+	hint.SetAlignment(qt.AlignRight | qt.AlignVCenter)
+	buttons.AddWidget2(hint.QWidget, 1)
 	form.AddRowWithLayout(buttons.QLayout)
 	box.AddWidget(p.form)
 	p.form.Hide()
 	add.OnClicked(func() { p.reset(); p.form.Show(); p.pattern.SetFocus() })
-	p.edit.OnClicked(func() { p.form.Show(); p.input.SetFocus(); p.input.SelectAll() })
+	p.edit.OnClicked(p.beginEdit)
+	p.remove.OnClicked(func() {
+		item := p.rules.CurrentItem()
+		if item == nil || item.UnsafePointer() == nil {
+			return
+		}
+		name := item.Text(0)
+		dialog := qt.NewQMessageBox(page.widget)
+		dialog.SetWindowTitle(i18n.T("Delete rule"))
+		dialog.SetIcon(qt.QMessageBox__Warning)
+		dialog.SetTextFormat(qt.PlainText)
+		dialog.SetText(fmt.Sprintf(i18n.T("Delete rule %q? Matching paths may get a different priority."), name))
+		dialog.SetStandardButtons(qt.QMessageBox__Yes | qt.QMessageBox__No)
+		dialog.Button(qt.QMessageBox__Yes).SetText(i18n.T("Delete rule"))
+		dialog.Button(qt.QMessageBox__No).SetText(i18n.T("Cancel"))
+		dialog.SetDefaultButtonWithButton(qt.QMessageBox__No)
+		confirmed := dialog.Exec() == int(qt.QMessageBox__Yes)
+		dialog.DeleteLater()
+		if confirmed {
+			p.deleteRule(name)
+		}
+	})
 	p.input.OnReturnPressed(p.apply)
 	p.pattern.OnReturnPressed(func() { p.input.SetFocus() })
 	cancel := qt.NewQShortcut2(qt.NewQKeySequence2("Esc"), p.form.QObject)
 	cancel.SetContext(qt.WidgetWithChildrenShortcut)
 	closeForm := func() {
-		if name := p.pattern.Text(); p.pattern.IsReadOnly() {
+		if name := p.editing; name != "" {
 			p.pickRule(name)
 		} else {
 			p.reset()
@@ -193,6 +219,7 @@ func newPriorityEditor(page *commandScreen) *priorityEditor {
 	qt.QWidget_SetTabOrder(p.tree.QWidget, p.rules.QWidget)
 	qt.QWidget_SetTabOrder(p.rules.QWidget, add.QWidget)
 	qt.QWidget_SetTabOrder(add.QWidget, p.edit.QWidget)
+	qt.QWidget_SetTabOrder(p.edit.QWidget, p.remove.QWidget)
 	p.timer = qt.NewQTimer2(page.widget.QObject)
 	p.timer.OnTimeout(func() {
 		select {
@@ -238,6 +265,10 @@ func newPriorityEditor(page *commandScreen) *priorityEditor {
 	}
 	p.rules.OnItemClicked(func(item *qt.QTreeWidgetItem, _ int) { selectRule(item) })
 	p.rules.OnCurrentItemChanged(func(item, _ *qt.QTreeWidgetItem) { selectRule(item) })
+	p.rules.OnItemDoubleClicked(func(item *qt.QTreeWidgetItem, _ int) {
+		selectRule(item)
+		p.beginEdit()
+	})
 	// Layout and focus changes can also change Qt's current index. Only
 	// actual keyboard navigation or a click should replace a rule selection.
 	p.tree.OnKeyPressEvent(func(super func(*qt.QKeyEvent), event *qt.QKeyEvent) {
@@ -306,6 +337,19 @@ func (p *priorityEditor) open(path string) error {
 	return nil
 }
 
+func (p *priorityEditor) beginEdit() {
+	if !p.edit.IsEnabled() {
+		return
+	}
+	if p.editing == "" {
+		p.editing = p.pattern.Text()
+	}
+	p.pattern.SetReadOnly(false)
+	p.form.Show()
+	p.pattern.SetFocus()
+	p.pattern.SelectAll()
+}
+
 func (p *priorityEditor) apply() {
 	p.stop()
 	value, err := strconv.Atoi(p.input.Text())
@@ -313,11 +357,17 @@ func (p *priorityEditor) apply() {
 		p.status.SetText(i18n.T("Enter a non-negative integer."))
 		return
 	}
-	if err := p.model.SetRule(p.pattern.Text(), value); err != nil {
+	name := p.pattern.Text()
+	if p.editing != "" {
+		err = p.model.EditRule(p.editing, name, value)
+	} else {
+		err = p.model.SetRule(name, value)
+	}
+	if err != nil {
 		p.saveError(err)
 		return
 	}
-	p.ruleSaved(p.pattern.Text())
+	p.ruleSaved(name)
 }
 
 func (p *priorityEditor) saveError(err error) {
@@ -326,11 +376,38 @@ func (p *priorityEditor) saveError(err error) {
 	p.detail.SetText(err.Error())
 }
 
-func (p *priorityEditor) ruleSaved(name string) {
+func (p *priorityEditor) deleteRule(name string) {
+	row := 0
+	if item := p.entries[name]; item != nil {
+		row = p.rules.IndexOfTopLevelItem(item)
+	}
+	p.stop()
+	if err := p.model.DeleteRule(name); err != nil {
+		p.status.SetText(i18n.T("Could not delete the rule"))
+		p.detail.SetText(err.Error())
+		return
+	}
+	p.rules.SetFocus()
+	p.refreshRules()
+	if n := p.rules.TopLevelItemCount(); n > 0 {
+		// The next rule moves into the deleted row; if it was the last
+		// row, select the previous one instead.
+		p.pickRule(p.rules.TopLevelItem(max(0, min(row, n-1))).Text(0))
+		return
+	}
+	p.reset()
+	p.status.SetText(i18n.T("Rule deleted"))
+}
+
+func (p *priorityEditor) refreshRules() {
 	for path, item := range p.items {
 		item.SetText(1, strconv.Itoa(p.model.Priority(path)))
 	}
 	p.loadRules()
+}
+
+func (p *priorityEditor) ruleSaved(name string) {
+	p.refreshRules()
 	p.pickRule(name)
 }
 
@@ -346,6 +423,7 @@ func (p *priorityEditor) stop() {
 func (p *priorityEditor) reset() {
 	p.stop()
 	p.selected = ""
+	p.editing = ""
 	p.rules.SelectionModel().Clear()
 	p.tree.ClearSelection()
 	p.pattern.SetReadOnly(false)
@@ -354,6 +432,7 @@ func (p *priorityEditor) reset() {
 	p.status.SetText(i18n.T("Select a path or rule."))
 	p.detail.Clear()
 	p.edit.SetEnabled(false)
+	p.remove.SetEnabled(false)
 	p.form.Hide()
 }
 
@@ -378,6 +457,7 @@ func (p *priorityEditor) showRule(name string) {
 	item.SetSelected(true)
 	p.rules.ScrollToItem(item)
 	p.edit.SetEnabled(true)
+	p.remove.SetEnabled(true)
 	p.pattern.SetText(name)
 	p.pattern.SetReadOnly(true)
 	p.input.SetText(item.Text(1))

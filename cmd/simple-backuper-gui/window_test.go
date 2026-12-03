@@ -86,10 +86,35 @@ func TestWindowWorkflow(t *testing.T) {
 	if e.status.Text() != fmt.Sprintf(i18n.T("1 file · %d bytes"), 5) {
 		t.Fatalf("match statistics: %s", e.status.Text())
 	}
+	e.edit.Click()
+	if e.pattern.IsReadOnly() || e.form.IsHidden() {
+		t.Fatal("edit did not open the pattern field")
+	}
 	e.input.SetText("3")
 	e.save.Click()
 	if leaf.Text(1) != "3" {
 		t.Fatalf("tree did not refresh after editing glob: %q", leaf.Text(1))
+	}
+	e.rules.ItemDoubleClicked(e.entries[pattern], 0)
+	e.pattern.SetText(src)
+	e.save.Click()
+	if e.status.Text() != i18n.T("Could not save the rule") || e.form.IsHidden() {
+		t.Fatal("renaming over another rule should keep the edit open with an error")
+	}
+	renamed := filepath.Join(dir, "**/report.log")
+	e.pattern.SetText(renamed)
+	e.input.SetText("4")
+	e.save.Click()
+	if e.entries[pattern] != nil || e.entries[renamed] == nil || !e.entries[renamed].IsSelected() ||
+		e.entries[renamed].Text(1) != "4" || leaf.Text(1) != "4" {
+		t.Fatal("renaming should replace and select the rule, and refresh path priorities")
+	}
+	if !e.remove.IsEnabled() {
+		t.Fatal("delete should be available for the selected rule")
+	}
+	e.deleteRule(renamed) // action after confirmation
+	if e.entries[renamed] != nil || e.entries[src] == nil || !e.entries[src].IsSelected() || leaf.Text(1) != "0" {
+		t.Fatal("deletion should remove just the selected rule and refresh path priorities")
 	}
 	e.tree.ItemDoubleClicked(leaf, 0)
 	if e.entries[logfile] == nil || e.pattern.Text() != logfile {

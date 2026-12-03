@@ -48,6 +48,12 @@ make install
 
 `make install` puts the binaries into the first writable directory of your `PATH`, such as `~/.local/bin`, and says where. `make install BINDIR=<dir>` chooses the directory. The CLI, `simple-backuper`, is static and has no runtime dependencies. `simple-backuper version` tells which build it is.
 
+### Release tags
+
+`make next-version` prints the next tag without changing the repository. It increments the patch of the highest local `vX.Y.Z` tag by default; use `BUMP=minor`, `BUMP=major`, or `TAG=vX.Y.Z` to specify a tag explicitly. Fetch tags from `origin` before calculating a release.
+
+`make release` uses the same calculation, requires a clean `master` branch, and asks before creating an annotated tag and pushing the branch and tag to `origin`. Use `YES=1` to skip the prompt. This pushes Git refs; it does not publish GitHub release assets.
+
 ### Optional desktop GUI (Linux)
 
 The desktop application is a separate binary. To build it, install a C++17 compiler, `pkg-config` and the Qt 6 Widgets development files (on Debian/Ubuntu: `g++ pkg-config qt6-base-dev`).
@@ -132,7 +138,9 @@ The config is JSON with comments and trailing commas, by default at `~/.simple-b
 
 `init` and `connect` add three more fields, `enc_pub`, `sign_seed` and `hk`, and make the file readable by its owner only. Keep the rest of the file as you like: they edit it in place without touching your comments.
 
-To change backup priorities interactively, run `simple-backuper configure` or open **configure** in the desktop GUI. Unlike **files**, which browses an archive, this editor browses the local filesystem. Each row shows the effective priority, including rules inherited from a parent or matched by a glob. Saving a priority applies to the selected path (and its descendants unless a more specific rule wins); **0** excludes it. Changes go straight into the selected config, preserving comments. In the desktop editor, click a path on the left to select its governing rule on the right. Double-click to add a literal rule, or choose **New rule** and type a glob. Select a rule to highlight its effective matches in the expanded tree; the status bar counts matching regular files and bytes on disk, including unopened folders. No storage connection or password is needed.
+In `files`, use absolute paths or paths starting with `~/`. A single `*` stays within one path component. As a whole component, `**` matches zero or more components: `~/a/**/myfile` matches `~/a/myfile`, `~/a/b/myfile`, and `~/a/b/c/myfile`. Recursive expansion does not follow directory symlinks. If you previously used `**` to mean a single level, replace it with `*`.
+
+To change backup priorities interactively, run `simple-backuper configure` or open **configure** in the desktop GUI. Unlike **files**, which browses an archive, this editor browses the local filesystem. Each row shows the effective priority, including rules inherited from a parent or matched by a glob. Saving a priority applies to the selected path (and its descendants unless a more specific rule wins); **0** excludes it. Changes go straight into the selected config, preserving comments. In the desktop editor, click a path on the left to select its governing rule on the right. Double-click a path to add a literal rule, or choose **+ Pattern** and type a glob. To change an existing pattern or priority, double-click its rule or select it and choose **Edit rule**, then **Save rule**. To remove a selected rule, choose **Delete rule** and confirm; matching paths fall back to the remaining rules. Select a rule to highlight its effective matches in the expanded tree; the status bar counts matching regular files and bytes on disk, including unopened folders. No storage connection or password is needed.
 
 ## Commands
 

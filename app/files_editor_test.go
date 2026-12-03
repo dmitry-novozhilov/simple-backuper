@@ -1,7 +1,9 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -110,6 +112,56 @@ func TestEditedPriorityInNextBackup(t *testing.T) {
 	}
 	if _, ok := tree[neighbour]; ok {
 		t.Error("literal filename treated as glob")
+	}
+}
+
+func TestRecursiveRuleInEditorAndBackup(t *testing.T) {
+	bs := newBackupSite(t)
+	files := []string{"skip/myfile", "skip/b/myfile", "skip/b/c/myfile"}
+	for _, path := range append(files, "skip/b/c/neighbour", "skip/b/excluded/myfile") {
+		bs.write(path, []byte("data"))
+	}
+	e, err := OpenFilesEditor(bs.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pattern := filepath.Join(bs.data, "skip/**/myfile")
+	if err := e.SetRule(pattern, 8); err != nil {
+		t.Fatal(err)
+	}
+	// The longer exclusion overrides the recursive include for this subtree.
+	if err := e.SetRule(filepath.Join(bs.data, "skip/b/excluded"), 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range files {
+		if r, ok := e.Match(filepath.Join(bs.data, path)); !ok || r.Source != pattern || r.Priority != 8 {
+			t.Fatalf("Match(%q) = %+v, %t", path, r, ok)
+		}
+	}
+	r, _ := e.Match(filepath.Join(bs.data, files[0]))
+	count, size, skipped, err := e.RuleStats(context.Background(), r)
+	if err != nil || count != 3 || size != 12 || skipped != 0 {
+		t.Fatalf("RuleStats: count %d, size %d, skipped %d, error %v", count, size, skipped, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, _, err := e.RuleStats(ctx, r); !errors.Is(err, context.Canceled) {
+		t.Fatalf("RuleStats with canceled context: %v", err)
+	}
+	bs.mustBackup(BackupOptions{})
+	tree := bs.tree(bs.dump(1))
+	for _, path := range files {
+		if n := tree[path]; n.Priority != 8 || len(n.versions) != 1 {
+			t.Errorf("selected node %q = %+v", path, n)
+		}
+	}
+	for _, path := range []string{"skip/b/c/neighbour", "skip/b/excluded/myfile"} {
+		if _, ok := tree[path]; ok {
+			t.Errorf("excluded path %q was backed up", path)
+		}
+	}
+	if out, _, err := bs.checkReading(CheckOptions{Disk: true}); err != nil {
+		t.Errorf("check --disk: %v\n%s", err, out)
 	}
 }
 

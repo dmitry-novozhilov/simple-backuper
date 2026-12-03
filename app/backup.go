@@ -132,7 +132,7 @@ func Backup(ctx context.Context, env *Env, opts BackupOptions) error {
 	b.pre = newPrefetch(ctx, b, compressWorkers)
 	defer b.pre.close()
 
-	roots, missing, err := s.cfg.Roots()
+	roots, missing, err := s.cfg.RootsContext(ctx)
 	if err != nil {
 		return err
 	}

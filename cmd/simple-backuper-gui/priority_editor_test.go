@@ -131,8 +131,8 @@ func TestPriorityEditorPrototype(t *testing.T) {
 	waitForPriorityStats(t, e, fmt.Sprintf(i18n.T("%d files · %d bytes"), 0, 0))
 
 	e.edit.Click()
-	if !e.form.IsVisible() || !e.pattern.IsReadOnly() {
-		t.Fatal("editing an existing priority must show the form and preserve the pattern")
+	if !e.form.IsVisible() || e.pattern.IsReadOnly() || e.pattern.Text() != "~/work/*.tmp" {
+		t.Fatal("editing a rule must show its original pattern in an editable field")
 	}
 	e.input.SetText("2")
 	if err := os.Rename(cfg, cfg+".moved"); err != nil {
@@ -142,6 +142,23 @@ func TestPriorityEditorPrototype(t *testing.T) {
 	if e.status.Text() != i18n.T("Could not save the rule") || !e.form.IsVisible() ||
 		e.input.Text() != "2" || unused.Text(1) != "3" {
 		t.Fatal("failed save must retain the input without changing the rule")
+	}
+	if err := os.Rename(cfg+".moved", cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ deleted, next int }{{1, 2}, {2, 1}, {0, 1}} {
+		deleted := e.rules.TopLevelItem(step.deleted).Text(0)
+		next := e.rules.TopLevelItem(step.next).Text(0)
+		e.pickRule(deleted)
+		e.deleteRule(deleted)
+		qt.QCoreApplication_ProcessEvents()
+		if e.selected != next || !e.entries[next].IsSelected() {
+			t.Fatalf("after deleting %q selected %q, want %q", deleted, e.selected, next)
+		}
+	}
+	e.deleteRule(e.selected)
+	if e.rules.TopLevelItemCount() != 0 || e.selected != "" || e.remove.IsEnabled() {
+		t.Fatal("deleting the only rule must clear the selection")
 	}
 }
 

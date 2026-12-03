@@ -1,6 +1,7 @@
 # Targets: test (vet, gofmt, tests), race, cover, fuzz, build, install, uninstall, clean,
 # test-s3 (the S3 tests against Garage and RustFS, see scripts/test-s3.sh),
 # gui / test-gui / install-gui (C++17, pkg-config and Qt 6 Widgets required).
+# next-version / release (BUMP=patch|minor|major, or TAG=vX.Y.Z).
 #
 # make install puts the binaries into the first writable bin directory of
 # $PATH, or into BINDIR. It includes the GUI when Qt 6 Widgets is available.
@@ -12,6 +13,8 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 WITH_GUI ?= $(shell pkg-config --exists Qt6Widgets 2>/dev/null && echo 1)
 export BINDIR DESKTOPDIR
+BUMP ?= patch
+export BUMP TAG YES
 FUZZTIME ?= 5m
 FUZZ_WORKERS ?= 2
 FUZZ_MINIMIZE ?= 2s
@@ -19,6 +22,7 @@ FUZZ_FLAGS = -run '^$$' -fuzztime=$(FUZZTIME) -fuzzminimizetime=$(FUZZ_MINIMIZE)
 
 .PHONY: all test race cover fuzz fuzz-history fuzz-retention build install uninstall clean test-s3
 .PHONY: gui test-gui install-gui
+.PHONY: next-version release
 
 all: test build
 
@@ -47,6 +51,12 @@ test-s3:
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) .
+
+next-version:
+	@sh scripts/release.sh next-version
+
+release:
+	@sh scripts/release.sh release
 
 # Qt never enters the static CLI or the default test/build targets.
 gui:

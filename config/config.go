@@ -6,6 +6,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dmitry-novozhilov/simple-backuper/internal/fileglob"
 	"github.com/dmitry-novozhilov/simple-backuper/internal/i18n"
 	"github.com/dmitry-novozhilov/simple-backuper/storage"
 	"github.com/tailscale/hujson"
@@ -145,7 +147,7 @@ func decode(path string, raw []byte) (*Config, error) {
 		if err != nil {
 			return nil, fmt.Errorf(i18n.T("config %s: files: %w"), path, err)
 		}
-		if _, err := filepath.Match(abs, ""); err != nil {
+		if err := fileglob.Validate(abs); err != nil {
 			return nil, fmt.Errorf(i18n.T("config %s: files pattern %q: %w"), path, pattern, err)
 		}
 		c.Rules = append(c.Rules, Rule{Pattern: abs, Priority: priority, Source: pattern})
@@ -250,33 +252,53 @@ func (c *Config) Priority(path string) int {
 // Match identifies the rule supplying the effective priority, including exclusions.
 func (c *Config) Match(path string) (Rule, bool) {
 	for _, r := range c.Rules {
-		if matchesAncestor(r.Pattern, path) {
+		if fileglob.MatchAncestor(r.Pattern, path) {
 			return r, true
 		}
 	}
 	return Rule{}, false
 }
 
-func matchesAncestor(pattern, path string) bool {
-	for {
-		if ok, _ := filepath.Match(pattern, path); ok {
-			return true
-		}
-		parent := filepath.Dir(path)
-		if parent == path {
-			return false
-		}
-		path = parent
-	}
-}
-
 // Roots returns the paths the backup walks from: the patterns with a
-// priority, expanded by the file system's globbing, sorted and without
+// positive priority, expanded against the file system, sorted and without
 // duplicates. Patterns that match nothing come back as missing.
 func (c *Config) Roots() (roots, missing []string, err error) {
+	return c.RootsContext(context.Background())
+}
+
+// RootsContext is like Roots, with cancellation during recursive expansion.
+func (c *Config) RootsContext(ctx context.Context) (roots, missing []string, err error) {
 	seen := map[string]bool{}
+	add := func(path string) {
+		if !seen[path] {
+			seen[path] = true
+			roots = append(roots, path)
+		}
+	}
 	for _, r := range c.Rules {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 		if r.Priority == 0 {
+			continue
+		}
+		if fileglob.Recursive(r.Pattern) {
+			matched := false
+			err := fileglob.Walk(ctx, r.Pattern, func(path string, _ os.FileInfo, err error) bool {
+				if err == nil {
+					matched = true
+					add(path)
+				}
+				// A matching directory's descendants inherit this rule;
+				// another rule that overrides it gets its own roots.
+				return false
+			})
+			if err != nil {
+				return nil, nil, err
+			}
+			if !matched {
+				missing = append(missing, r.Pattern)
+			}
 			continue
 		}
 		matches, err := filepath.Glob(r.Pattern)
@@ -287,10 +309,7 @@ func (c *Config) Roots() (roots, missing []string, err error) {
 			missing = append(missing, r.Pattern)
 		}
 		for _, m := range matches {
-			if !seen[m] {
-				seen[m] = true
-				roots = append(roots, m)
-			}
+			add(m)
 		}
 	}
 	sort.Strings(roots)
