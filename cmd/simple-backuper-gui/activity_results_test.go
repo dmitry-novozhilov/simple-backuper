@@ -133,10 +133,17 @@ func TestOperationScreensCompact(t *testing.T) {
 		{At: now, Kind: "info", Text: "Opening storage"},
 		{At: now.Add(time.Second), Kind: "error", Path: path, Text: "<access denied>"},
 	}
+	// The map comes from the upload state, not the event log. The second
+	// stretch is now read and one failed byte must make it red.
+	p.Backup.FileRead = p.Backup.FileSize
+	p.Backup.FileMap[1] = app.FileCell{Packing: 9, Failed: 1}
 	a.render(p)
 	assertCompact()
-	if !a.file.widget.IsVisible() || a.file.path.Text() != path || a.file.cells[1] != 5 {
-		t.Fatal("current file or its failing stretch is unavailable")
+	if !a.current.IsVisible() || a.current.Text() != path || !a.file.path.IsHidden() {
+		t.Fatal("the current path must be visible in the context card without duplication")
+	}
+	if !a.file.widget.IsVisible() || len(a.file.cells) != 2 || a.file.cells[1] != 5 {
+		t.Fatalf("current file map did not mark its failed stretch: %v", a.file.cells)
 	}
 	a.recent.SelectRow(1)
 	a.filter.SetCurrentText(i18n.T("Warnings only"))
