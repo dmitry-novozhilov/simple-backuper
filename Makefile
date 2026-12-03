@@ -1,7 +1,7 @@
 # Targets: test (vet, gofmt, tests), race, cover, fuzz, build, install, uninstall, clean,
 # test-s3 (the S3 tests against Garage and RustFS, see scripts/test-s3.sh),
 # gui / test-gui / install-gui (C++17, pkg-config and Qt 6 Widgets required).
-# next-version / release (BUMP=patch|minor|major, or TAG=vX.Y.Z).
+# next-version / release (BUMP=patch|minor|major, or TAG=vX.Y.Z) / rerelease.
 #
 # make install puts the binaries into the first writable bin directory of
 # $PATH, or into BINDIR. It includes the GUI when Qt 6 Widgets is available.
@@ -22,7 +22,7 @@ FUZZ_FLAGS = -run '^$$' -fuzztime=$(FUZZTIME) -fuzzminimizetime=$(FUZZ_MINIMIZE)
 
 .PHONY: all test race cover fuzz fuzz-history fuzz-retention build install uninstall clean test-s3
 .PHONY: gui test-gui install-gui
-.PHONY: next-version release
+.PHONY: next-version release rerelease
 
 all: test build
 
@@ -57,6 +57,9 @@ next-version:
 
 release:
 	@sh scripts/release.sh release
+
+rerelease:
+	@sh scripts/release.sh rerelease
 
 # Qt never enters the static CLI or the default test/build targets.
 gui:

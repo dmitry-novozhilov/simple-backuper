@@ -56,6 +56,8 @@ make install
 
 If the tag is already on GitHub but no release was published, open **Actions → Release → Run workflow** on `master` and enter the existing tag in `release_tag`. The workflow tests and builds that tag, not the tip of `master`. Leave the field empty to build without publishing. When setting up the workflow in a new repository, push it to the default branch before pushing the first release tag.
 
+If a failed release needs a fix on a newer commit, commit the fix and run `make rerelease` on a clean `master`. It moves the highest local release tag (or `TAG=vX.Y.Z`) to the current commit and pushes it, provided the old tag on `origin` matches. It asks for confirmation unless `YES=1` is set. Only move a tag that has not been distributed: published Git tags and Go module versions should stay immutable.
+
 ### Optional desktop GUI (Linux)
 
 The desktop application is a separate binary. To build it, install a C++17 compiler, `pkg-config` and the Qt 6 Widgets development files (on Debian/Ubuntu: `g++ pkg-config qt6-base-dev`).
