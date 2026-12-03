@@ -4,20 +4,46 @@ on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing vX.Y.Z tag to publish. Leave empty to build without publishing.
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.release_tag || github.ref_name }}
 
 jobs:
   build:
     name: Build and test Linux x86_64
     runs-on: ubuntu-24.04
+    outputs:
+      release_tag: ${{ steps.target.outputs.release_tag }}
     steps:
+      - name: Select and validate the target
+        id: target
+        env:
+          REQUESTED_TAG: ${{ inputs.release_tag }}
+        run: |
+          tag="$REQUESTED_TAG"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            tag="$GITHUB_REF_NAME"
+          fi
+          ref="$GITHUB_SHA"
+          if [[ -n "$tag" ]]; then
+            if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "Expected a release tag in vX.Y.Z format." >&2
+              exit 1
+            fi
+            ref="refs/tags/$tag"
+          fi
+          printf 'ref=%s\nrelease_tag=%s\n' "$ref" "$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
+          ref: ${{ steps.target.outputs.ref }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v7
@@ -30,10 +56,11 @@ jobs:
       - name: Test
         run: make test test-gui
       - name: Build and package
+        env:
+          RELEASE_TAG: ${{ steps.target.outputs.release_tag }}
         run: |
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            version="$GITHUB_REF_NAME"
-          else
+          version="$RELEASE_TAG"
+          if [[ -z "$version" ]]; then
             version="$(git describe --tags --always --dirty)"
           fi
           make build gui VERSION="$version"
@@ -50,14 +77,17 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: needs.build.outputs.release_tag != ''
     needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: refs/tags/${{ needs.build.outputs.release_tag }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@v8
@@ -65,12 +95,12 @@ jobs:
           name: linux-x86_64
           path: dist
       - name: Generate release notes
-        run: python3 -I .github/release-notes.py "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" > notes.md
+        run: python3 -I .github/release-notes.py "$RELEASE_TAG" "$GITHUB_REPOSITORY" > notes.md
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="$GITHUB_REF_NAME"
+          tag="$RELEASE_TAG"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
             if [[ -z "$(gh release view "$tag" --json body --jq .body)" ]]; then
