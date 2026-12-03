@@ -56,3 +56,4 @@ git tag -a "$tag" -m "$tag"
 if ! git push --atomic origin "HEAD:refs/heads/$branch" "refs/tags/$tag"; then
 	die "Push failed; local tag $tag was kept. Fix the push error and retry the push, or remove the local tag before rerunning make release."
 fi
+printf 'GitHub Actions will build and publish Simple Backuper %s: https://github.com/dmitry-novozhilov/simple-backuper/actions/workflows/release.yml\n' "$tag"

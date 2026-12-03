@@ -52,7 +52,7 @@ make install
 
 `make next-version` prints the next tag without changing the repository. It increments the patch of the highest local `vX.Y.Z` tag by default; use `BUMP=minor`, `BUMP=major`, or `TAG=vX.Y.Z` to specify a tag explicitly. Fetch tags from `origin` before calculating a release.
 
-`make release` uses the same calculation, requires a clean `master` branch, and asks before creating an annotated tag and pushing the branch and tag to `origin`. Use `YES=1` to skip the prompt. This pushes Git refs; it does not publish GitHub release assets.
+`make release` uses the same calculation, requires a clean `master` branch, and asks before creating an annotated tag and pushing the branch and tag to `origin`. Use `YES=1` to skip the prompt. The tag push starts the [Release workflow](https://github.com/dmitry-novozhilov/simple-backuper/actions/workflows/release.yml): it runs the tests and publishes a [GitHub Release](https://github.com/dmitry-novozhilov/simple-backuper/releases) with Linux x86_64 CLI and GUI archives and SHA-256 checksums. Notes come from commit subjects unless `docs/releases/<tag>.md` exists. Running the workflow manually builds artifacts without publishing.
 
 ### Optional desktop GUI (Linux)
 
